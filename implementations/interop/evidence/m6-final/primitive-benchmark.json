@@ -1,0 +1,20 @@
+{
+  "bytes": 104857600,
+  "buffer": 65536,
+  "python": {
+    "crc_s": 12.729989124462008,
+    "whole_sha_s": 0.05160500016063452,
+    "chunk_sha_s": 0.05222721677273512,
+    "crc": "47280b76",
+    "whole_sha": "4cbf988462cc3ba2e10e3aae9f5268546aa79016359fb45be7dd199c073125c0",
+    "last_chunk_sha": "7daca2095d0438260fa849183dfc67faa459fdf4936e1bc91eec6b281b27e4c2"
+  },
+  "kotlin": {
+    "crc_s": 0.058371,
+    "whole_sha_s": 0.05760788,
+    "chunk_sha_s": 0.06356128,
+    "crc": "47280b76",
+    "whole_sha": "4cbf988462cc3ba2e10e3aae9f5268546aa79016359fb45be7dd199c073125c0",
+    "last_chunk_sha": "7daca2095d0438260fa849183dfc67faa459fdf4936e1bc91eec6b281b27e4c2"
+  }
+}

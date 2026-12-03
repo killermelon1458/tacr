@@ -1,0 +1,225 @@
+TRACE tick 6 collision emitted tid=108a9cf4 idx=0 to side 0 (python)
+TRACE tick 7 collided frame delivered to python: IN -> ['OK', '-', '-']
+seed 7500 ok ticks=36 transfers=['k->p', 'k->p'] sizes=[261555, 32230] C=[59776, 47628] stats={'frames': 24, 'lost': 0, 'dup': 0, 'corrupt': 0, 'collisions': 1, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 1, 'collision_recovered': 1}
+TRACE tick 112 restart python
+TRACE tick 182 restart python
+TRACE tick 310 restart kotlin
+TRACE tick 369 restart python
+seed 7501 ok ticks=1809 transfers=['p->k', 'p->k'] sizes=[120, 3618] C=[1, 2] stats={'frames': 2122, 'lost': 22, 'dup': 17, 'corrupt': 5, 'collisions': 0, 'kill_idle': 2, 'kill_race': 1, 'kill_cut': 1, 'cut_armed': 1}
+seed 7502 ok ticks=81 transfers=['k->p'] sizes=[684] C=[7] stats={'frames': 145, 'lost': 14, 'dup': 3, 'corrupt': 2, 'collisions': 0, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0}
+TRACE tick 107 restart kotlin
+TRACE tick 277 restart kotlin
+TRACE tick 370 restart python
+seed 7503 ok ticks=1692 transfers=['k->p', 'k->p', 'k->p'] sizes=[5004, 1954, 1186] C=[7, 1, 1] stats={'frames': 6048, 'lost': 149, 'dup': 68, 'corrupt': 46, 'collisions': 0, 'kill_idle': 1, 'kill_race': 1, 'kill_cut': 1, 'cut_armed': 1}
+TRACE tick 45 restart python
+TRACE tick 57 restart kotlin
+TRACE tick 58 restart kotlin
+TRACE tick 64 restart python
+TRACE tick 153 restart kotlin
+TRACE tick 164 restart kotlin
+TRACE tick 176 restart python
+TRACE tick 251 restart kotlin
+TRACE tick 371 restart kotlin
+seed 7504 ok ticks=981 transfers=['k->p', 'p->k', 'p->k'] sizes=[38749, 18139, 6245] C=[1000, 100, 7] stats={'frames': 1273, 'lost': 21, 'dup': 8, 'corrupt': 10, 'collisions': 0, 'kill_idle': 5, 'kill_race': 3, 'kill_cut': 1, 'cut_armed': 4}
+TRACE tick 238 collision emitted tid=430443d7 idx=140 to side 0 (kotlin)
+TRACE tick 239 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+seed 7505 ok ticks=549 transfers=['p->k'] sizes=[3052] C=[9] stats={'frames': 523, 'lost': 46, 'dup': 24, 'corrupt': 18, 'collisions': 1, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 1, 'collision_recovered': 1}
+TRACE tick 44 collision emitted tid=4ec28a5f idx=108 to side 0 (python)
+TRACE tick 45 collided frame delivered to python: IN -> ['OK', '-', '-']
+TRACE tick 833 collision emitted tid=79125d5e idx=570 to side 1 (kotlin)
+TRACE tick 834 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+seed 7506 ok ticks=1575 transfers=['k->p', 'p->k'] sizes=[635109, 10177] C=[4093, 9] stats={'frames': 1535, 'lost': 20, 'dup': 5, 'corrupt': 6, 'collisions': 2, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 2, 'collision_recovered': 2}
+TRACE tick 57 restart kotlin
+seed 7507 ok ticks=810 transfers=['k->p', 'p->k', 'p->k', 'p->k'] sizes=[2282, 468023, 714637, 676] C=[2, 1000, 32749, 1] stats={'frames': 2777, 'lost': 133, 'dup': 68, 'corrupt': 40, 'collisions': 0, 'kill_idle': 0, 'kill_race': 1, 'kill_cut': 0, 'cut_armed': 1}
+seed 7508 ok ticks=648 transfers=['k->p', 'p->k', 'k->p'] sizes=[524252, 7295, 2871] C=[11459, 9, 2] stats={'frames': 2839, 'lost': 144, 'dup': 66, 'corrupt': 48, 'collisions': 0, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0}
+TRACE tick 12 restart kotlin
+TRACE tick 24 collision emitted tid=2e884ae4 idx=14 to side 1 (python)
+TRACE tick 25 collided frame delivered to python: IN -> ['OK', '-', '-']
+TRACE tick 159 restart kotlin
+TRACE tick 191 restart python
+TRACE tick 222 restart python
+TRACE tick 293 restart python
+TRACE tick 342 restart python
+TRACE tick 376 restart kotlin
+TRACE tick 571 restart python
+seed 7509 ok ticks=963 transfers=['k->p', 'k->p', 'k->p'] sizes=[152342, 267573, 8605] C=[4093, 65500, 9] stats={'frames': 1680, 'lost': 112, 'dup': 44, 'corrupt': 36, 'collisions': 1, 'kill_idle': 4, 'kill_race': 3, 'kill_cut': 1, 'cut_armed': 4, 'recovery_passes': 0, 'collision_restarted': 1}
+TRACE tick 309 restart python
+TRACE tick 337 restart kotlin
+TRACE tick 387 restart python
+seed 7510 ok ticks=927 transfers=['p->k', 'k->p'] sizes=[99, 8068] C=[7, 7] stats={'frames': 1494, 'lost': 110, 'dup': 54, 'corrupt': 38, 'collisions': 0, 'kill_idle': 2, 'kill_race': 1, 'kill_cut': 0, 'cut_armed': 3}
+TRACE tick 393 collision emitted tid=631229c5 idx=464 to side 1 (python)
+TRACE tick 394 collided frame delivered to python: IN -> ['OK', '-', '-']
+seed 7511 ok ticks=963 transfers=['k->p', 'k->p', 'k->p', 'p->k'] sizes=[13036, 50597, 467237, 537366] C=[7, 100, 1000, 32749] stats={'frames': 3518, 'lost': 149, 'dup': 70, 'corrupt': 59, 'collisions': 1, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 1, 'recovery_passes': 1, 'collision_recovered': 1}
+TRACE tick 58 restart kotlin
+TRACE tick 116 restart kotlin
+TRACE tick 136 collision emitted tid=733be9a1 idx=119 to side 0 (kotlin)
+TRACE tick 137 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+TRACE tick 169 restart kotlin
+TRACE tick 172 restart kotlin
+TRACE tick 266 restart kotlin
+TRACE tick 307 restart kotlin
+seed 7512 ok ticks=513 transfers=['k->p', 'p->k', 'p->k', 'p->k'] sizes=[2850, 613433, 486887, 922293] C=[2, 4093, 65500, 32749] stats={'frames': 2015, 'lost': 155, 'dup': 73, 'corrupt': 43, 'collisions': 1, 'kill_idle': 4, 'kill_race': 1, 'kill_cut': 1, 'cut_armed': 2, 'recovery_passes': 1, 'collision_restarted': 1}
+TRACE tick 71 restart kotlin
+TRACE tick 190 restart python
+TRACE tick 257 restart kotlin
+TRACE tick 368 restart kotlin
+TRACE tick 382 restart python
+seed 7513 ok ticks=1269 transfers=['k->p', 'p->k', 'p->k'] sizes=[906911, 676510, 2212] C=[4093, 4093, 2] stats={'frames': 1742, 'lost': 62, 'dup': 29, 'corrupt': 22, 'collisions': 0, 'kill_idle': 2, 'kill_race': 3, 'kill_cut': 0, 'cut_armed': 1}
+TRACE tick 62 restart kotlin
+TRACE tick 67 restart kotlin
+TRACE tick 311 restart kotlin
+TRACE tick 315 restart python
+seed 7514 ok ticks=1701 transfers=['p->k'] sizes=[3481] C=[2] stats={'frames': 1848, 'lost': 2, 'dup': 2, 'corrupt': 0, 'collisions': 0, 'kill_idle': 2, 'kill_race': 2, 'kill_cut': 0, 'cut_armed': 0}
+TRACE tick 14 restart python
+TRACE tick 232 restart python
+TRACE tick 336 restart kotlin
+seed 7515 ok ticks=675 transfers=['k->p', 'p->k'] sizes=[7131, 781153] C=[7, 40531] stats={'frames': 1599, 'lost': 124, 'dup': 45, 'corrupt': 41, 'collisions': 0, 'kill_idle': 0, 'kill_race': 2, 'kill_cut': 1, 'cut_armed': 2}
+TRACE tick 2508 collision emitted tid=c707867f idx=306 to side 0 (kotlin)
+TRACE tick 2509 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+TRACE tick 3844 collision emitted tid=f87e2dfa idx=1553 to side 0 (kotlin)
+TRACE tick 3845 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+seed 7516 ok ticks=5301 transfers=['p->k', 'p->k', 'p->k', 'p->k'] sizes=[179293, 181386, 465381, 14678] C=[100, 100, 18164, 9] stats={'frames': 6382, 'lost': 10, 'dup': 1, 'corrupt': 4, 'collisions': 2, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 2, 'collision_recovered': 2}
+TRACE tick 14 collision emitted tid=13f38cfd idx=6 to side 0 (python)
+TRACE tick 15 collided frame delivered to python: IN -> ['OK', '-', '-']
+TRACE tick 924 collision emitted tid=c632c7e1 idx=393 to side 1 (kotlin)
+TRACE tick 925 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+TRACE tick 969 collision emitted tid=1e36d75a idx=107 to side 1 (kotlin)
+TRACE tick 970 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+seed 7517 ok ticks=2079 transfers=['p->k', 'k->p', 'k->p', 'p->k'] sizes=[78422, 2711, 636290, 101168] C=[100, 100, 65500, 100] stats={'frames': 2237, 'lost': 4, 'dup': 3, 'corrupt': 3, 'collisions': 3, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 3, 'collision_recovered': 3}
+TRACE tick 342 collision emitted tid=129c7acd idx=13 to side 0 (kotlin)
+TRACE tick 343 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+seed 7518 ok ticks=873 transfers=['p->k', 'p->k'] sizes=[5928, 686324] C=[9, 65500] stats={'frames': 835, 'lost': 22, 'dup': 6, 'corrupt': 12, 'collisions': 1, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 1, 'collision_recovered': 1}
+seed 7519 ok ticks=1206 transfers=['k->p', 'k->p', 'k->p'] sizes=[3502, 9938, 420] C=[2, 7, 1] stats={'frames': 4269, 'lost': 148, 'dup': 54, 'corrupt': 54, 'collisions': 0, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0}
+TRACE tick 24 collision emitted tid=3befa6f0 idx=1 to side 0 (python)
+TRACE tick 25 collided frame delivered to python: IN -> ['OK', '-', '-']
+TRACE tick 35 collision emitted tid=4298e457 idx=31 to side 1 (kotlin)
+TRACE tick 36 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+TRACE tick 115 collision emitted tid=26e94567 idx=359 to side 0 (python)
+TRACE tick 116 collided frame delivered to python: IN -> ['OK', '-', '-']
+seed 7520 ok ticks=747 transfers=['p->k', 'k->p', 'k->p'] sizes=[464635, 951380, 7289] C=[10710, 65500, 9] stats={'frames': 1292, 'lost': 128, 'dup': 50, 'corrupt': 40, 'collisions': 3, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 3, 'collision_recovered': 3}
+TRACE tick 16 collision emitted tid=e73ad97b idx=28 to side 0 (python)
+TRACE tick 17 collided frame delivered to python: IN -> ['OK', '-', '-']
+TRACE tick 39 collision emitted tid=c1342bff idx=14 to side 1 (kotlin)
+TRACE tick 40 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+TRACE tick 183 restart python
+TRACE tick 225 restart kotlin
+TRACE tick 284 restart kotlin
+TRACE tick 341 restart python
+TRACE tick 391 restart kotlin
+seed 7521 ok ticks=891 transfers=['p->k', 'k->p', 'p->k'] sizes=[736937, 888146, 693113] C=[32749, 31341, 1000] stats={'frames': 886, 'lost': 12, 'dup': 6, 'corrupt': 4, 'collisions': 2, 'kill_idle': 3, 'kill_race': 2, 'kill_cut': 0, 'cut_armed': 1, 'recovery_passes': 0, 'collision_restarted': 2}
+TRACE tick 146 restart kotlin
+TRACE tick 236 restart kotlin
+TRACE tick 262 restart python
+TRACE tick 365 restart kotlin
+TRACE tick 962 restart python
+seed 7522 ok ticks=2961 transfers=['p->k', 'k->p', 'p->k', 'k->p'] sizes=[10064, 989, 6515, 104467] C=[7, 2, 7, 100] stats={'frames': 4942, 'lost': 118, 'dup': 56, 'corrupt': 44, 'collisions': 0, 'kill_idle': 0, 'kill_race': 4, 'kill_cut': 1, 'cut_armed': 3}
+TRACE tick 34 collision emitted tid=a2c58e76 idx=18 to side 1 (python)
+TRACE tick 35 collided frame delivered to python: IN -> ['OK', '-', '-']
+seed 7523 ok ticks=324 transfers=['k->p', 'k->p', 'p->k', 'k->p'] sizes=[798713, 668656, 103802, 967927] C=[32749, 1000, 32749, 58284] stats={'frames': 1021, 'lost': 108, 'dup': 37, 'corrupt': 38, 'collisions': 1, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 1, 'collision_recovered': 1}
+TRACE tick 45 restart python
+TRACE tick 308 collision emitted tid=1d742e24 idx=986 to side 0 (python)
+TRACE tick 309 collided frame delivered to python: IN -> ['OK', '-', '-']
+TRACE tick 318 restart python
+seed 7524 ok ticks=1296 transfers=['k->p'] sizes=[986995] C=[1000] stats={'frames': 1665, 'lost': 138, 'dup': 49, 'corrupt': 38, 'collisions': 1, 'kill_idle': 1, 'kill_race': 1, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 1, 'collision_restarted': 1}
+TRACE tick 10 restart python
+TRACE tick 29 restart kotlin
+TRACE tick 37 restart kotlin
+TRACE tick 57 restart python
+TRACE tick 74 restart python
+TRACE tick 97 restart python
+TRACE tick 205 restart kotlin
+TRACE tick 217 restart python
+TRACE tick 243 restart python
+TRACE tick 254 restart python
+TRACE tick 261 restart kotlin
+TRACE tick 288 restart python
+TRACE tick 341 restart kotlin
+TRACE tick 351 restart kotlin
+TRACE tick 353 restart python
+TRACE tick 362 restart python
+TRACE tick 364 restart kotlin
+TRACE tick 372 restart kotlin
+TRACE tick 391 restart kotlin
+seed 7525 ok ticks=1791 transfers=['k->p', 'p->k', 'p->k'] sizes=[1659, 13311, 354178] C=[2, 9, 1000] stats={'frames': 3434, 'lost': 74, 'dup': 32, 'corrupt': 19, 'collisions': 0, 'kill_idle': 12, 'kill_race': 6, 'kill_cut': 1, 'cut_armed': 2}
+TRACE tick 42 restart kotlin
+TRACE tick 69 restart kotlin
+TRACE tick 171 restart kotlin
+TRACE tick 241 restart python
+TRACE tick 277 restart kotlin
+seed 7526 ok ticks=810 transfers=['k->p', 'k->p'] sizes=[831411, 1562] C=[46376, 1] stats={'frames': 1914, 'lost': 73, 'dup': 28, 'corrupt': 34, 'collisions': 0, 'kill_idle': 3, 'kill_race': 2, 'kill_cut': 0, 'cut_armed': 0}
+seed 7527 ok ticks=828 transfers=['k->p', 'k->p'] sizes=[7565, 3113] C=[9, 2] stats={'frames': 2932, 'lost': 134, 'dup': 62, 'corrupt': 45, 'collisions': 0, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0}
+TRACE tick 22 restart python
+TRACE tick 209 restart kotlin
+TRACE tick 219 restart kotlin
+TRACE tick 219 restart python
+TRACE tick 227 restart kotlin
+TRACE tick 244 restart python
+TRACE tick 290 restart python
+TRACE tick 345 restart python
+TRACE tick 373 restart python
+seed 7528 ok ticks=1053 transfers=['k->p', 'k->p'] sizes=[844, 1011708] C=[1, 1000] stats={'frames': 2241, 'lost': 84, 'dup': 28, 'corrupt': 16, 'collisions': 0, 'kill_idle': 4, 'kill_race': 4, 'kill_cut': 1, 'cut_armed': 5}
+TRACE tick 9 restart python
+TRACE tick 33 collision emitted tid=803621a6 idx=9 to side 1 (kotlin)
+TRACE tick 34 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+TRACE tick 75 restart kotlin
+TRACE tick 137 restart kotlin
+TRACE tick 148 restart python
+TRACE tick 290 restart python
+TRACE tick 370 restart python
+seed 7529 ok ticks=2034 transfers=['k->p', 'p->k', 'k->p', 'k->p'] sizes=[13117, 3827, 1932, 11483] C=[7, 100, 1, 7] stats={'frames': 7392, 'lost': 127, 'dup': 67, 'corrupt': 49, 'collisions': 1, 'kill_idle': 3, 'kill_race': 2, 'kill_cut': 1, 'cut_armed': 4, 'recovery_passes': 0, 'collision_restarted': 1}
+seed 7530 ok ticks=234 transfers=['k->p'] sizes=[491697] C=[1000] stats={'frames': 709, 'lost': 65, 'dup': 30, 'corrupt': 29, 'collisions': 0, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0}
+TRACE tick 82 restart python
+TRACE tick 105 restart python
+TRACE tick 119 restart kotlin
+TRACE tick 209 restart python
+TRACE tick 223 restart python
+TRACE tick 241 restart python
+TRACE tick 353 restart python
+TRACE tick 357 restart kotlin
+TRACE tick 373 restart python
+TRACE tick 377 restart kotlin
+seed 7531 ok ticks=774 transfers=['k->p'] sizes=[114913] C=[100] stats={'frames': 1380, 'lost': 33, 'dup': 22, 'corrupt': 11, 'collisions': 0, 'kill_idle': 7, 'kill_race': 2, 'kill_cut': 1, 'cut_armed': 1}
+TRACE tick 16 restart python
+TRACE tick 77 restart kotlin
+TRACE tick 124 restart python
+TRACE tick 189 restart kotlin
+TRACE tick 196 restart kotlin
+TRACE tick 243 restart python
+TRACE tick 277 restart kotlin
+TRACE tick 284 restart kotlin
+TRACE tick 297 restart python
+TRACE tick 330 restart python
+TRACE tick 364 restart python
+TRACE tick 366 restart kotlin
+seed 7532 ok ticks=1125 transfers=['p->k'] sizes=[1875] C=[2] stats={'frames': 1015, 'lost': 3, 'dup': 0, 'corrupt': 0, 'collisions': 0, 'kill_idle': 8, 'kill_race': 4, 'kill_cut': 0, 'cut_armed': 5}
+seed 7533 ok ticks=45 transfers=['k->p'] sizes=[867294] C=[65500] stats={'frames': 25, 'lost': 2, 'dup': 1, 'corrupt': 0, 'collisions': 0, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0}
+TRACE tick 22 collision emitted tid=319ef6b1 idx=4 to side 1 (python)
+TRACE tick 23 collided frame delivered to python: IN -> ['OK', '-', '-']
+TRACE tick 36 collision emitted tid=514207ff idx=22 to side 1 (python)
+TRACE tick 37 collided frame delivered to python: IN -> ['OK', '-', '-']
+TRACE tick 139 collision emitted tid=dd642a27 idx=62 to side 0 (kotlin)
+TRACE tick 140 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+seed 7534 ok ticks=414 transfers=['k->p', 'p->k', 'k->p', 'k->p'] sizes=[997706, 722070, 242321, 978224] C=[4093, 4093, 65500, 55731] stats={'frames': 723, 'lost': 75, 'dup': 40, 'corrupt': 22, 'collisions': 3, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 3, 'collision_recovered': 3}
+TRACE tick 7 collision emitted tid=a3235c29 idx=10 to side 1 (python)
+TRACE tick 8 collided frame delivered to python: IN -> ['OK', '-', '-']
+seed 7535 ok ticks=1206 transfers=['p->k', 'k->p'] sizes=[1497, 405052] C=[1, 32749] stats={'frames': 1615, 'lost': 4, 'dup': 1, 'corrupt': 1, 'collisions': 1, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 1, 'collision_recovered': 1}
+TRACE tick 9 collision emitted tid=ab31be35 idx=1 to side 1 (kotlin)
+TRACE tick 10 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+seed 7536 ok ticks=693 transfers=['p->k', 'k->p', 'p->k', 'k->p'] sizes=[320748, 1559, 134756, 8264] C=[32749, 2, 47175, 7] stats={'frames': 2562, 'lost': 156, 'dup': 56, 'corrupt': 51, 'collisions': 1, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 1, 'collision_recovered': 1}
+TRACE tick 30 restart python
+TRACE tick 75 restart kotlin
+TRACE tick 100 restart kotlin
+TRACE tick 110 restart kotlin
+TRACE tick 133 restart kotlin
+TRACE tick 144 restart kotlin
+TRACE tick 169 restart kotlin
+TRACE tick 241 restart kotlin
+TRACE tick 249 restart python
+TRACE tick 257 restart python
+seed 7537 ok ticks=261 transfers=['k->p'] sizes=[576534] C=[1628] stats={'frames': 558, 'lost': 57, 'dup': 19, 'corrupt': 14, 'collisions': 0, 'kill_idle': 0, 'kill_race': 9, 'kill_cut': 1, 'cut_armed': 1}
+seed 7538 ok ticks=324 transfers=['k->p', 'k->p'] sizes=[622561, 1314] C=[45109, 2] stats={'frames': 992, 'lost': 102, 'dup': 49, 'corrupt': 27, 'collisions': 0, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0}
+TRACE tick 26 collision emitted tid=4cae4db3 idx=7 to side 1 (kotlin)
+TRACE tick 27 collided frame delivered to kotlin: IN -> ['OK', '-', '-']
+seed 7539 ok ticks=126 transfers=['k->p', 'k->p', 'p->k'] sizes=[12881, 493602, 863020] C=[100, 32749, 65500] stats={'frames': 261, 'lost': 35, 'dup': 10, 'corrupt': 3, 'collisions': 1, 'kill_idle': 0, 'kill_race': 0, 'kill_cut': 0, 'cut_armed': 0, 'recovery_passes': 1, 'collision_recovered': 1}
+ALL 40 TRIALS PASSED in 1248s totals={'frames': 82464, 'lost': 2975, 'dup': 1283, 'corrupt': 972, 'collisions': 27, 'kill_idle': 63, 'kill_race': 54, 'kill_cut': 12, 'cut_armed': 42, 'recovery_passes': 23, 'collision_recovered': 21, 'k->p': 59, 'p->k': 42, 'collision_restarted': 6}
+EXIT 0
