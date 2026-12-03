@@ -9,14 +9,16 @@ prereleases for experimental application integration. The specification is
 
 | Implementation | Directory | Build | Library version | Independent M5 baseline |
 | --- | --- | --- | --- | --- |
-| Python (CPython 3.11+, no dependencies) | [python](python/README.md) | setuptools wheel / sdist | `0.1.0a1` | `c317bd2` (originally Codex) |
-| Kotlin/JVM (Java 8 bytecode, kotlin-stdlib only) | [kotlin](kotlin/README.md) | Gradle, local Maven repo | `0.1.0-alpha.1` | `7e27563`, tag `kotlin-v1-m5-independent-baseline` (Claude) |
+| Python (CPython 3.11+, no dependencies) | [python](python/README.md) | setuptools wheel / sdist | `0.1.0a2` | `c317bd2` (originally Codex) |
+| Kotlin/JVM (Java 8 bytecode, kotlin-stdlib only) | [kotlin](kotlin/README.md) | Gradle, local Maven repo | `0.1.0-alpha.2` | `7e27563`, tag `kotlin-v1-m5-independent-baseline` (Claude) |
 | Cross-language harness and M6 evidence | [interop](interop/README.md) | Python scripts driving both | — | — |
 
 Application developers should start with the
 [integration guide](../docs/INTEGRATION.md). The
-[release-readiness report](../docs/RELEASE_0.1.0-alpha.1.md) records exact
-commits, artifact hashes and qualification results.
+[0.1.0-alpha.2 publication-readiness report](../docs/RELEASE_0.1.0-alpha.2.md)
+and the [0.1.0-alpha.1 release-readiness report](../docs/RELEASE_0.1.0-alpha.1.md)
+record exact commits, artifact hashes and qualification results. Everything
+here is licensed under the [Apache License 2.0](../LICENSE).
 
 Development history. The two implementations were written on separate
 branches (`impl/python-v1`, `impl/kotlin-v1`) without inspecting each other
@@ -61,10 +63,10 @@ implementation choices.
 
 ## Specification change control
 
-Use `~/.local/state/tacr/coordination/`. Codex maintains the shared
-`SPEC_ISSUES.md` index. Submit a new issue in the author's
-`SPEC_ISSUES_PYTHON.md` or `SPEC_ISSUES_KOTLIN.md`, creating that file when
-needed. Include a stable ID, author, approved spec revision, affected
+During M1–M6 the maintainers exchanged issues in a local coordination
+directory (`~/.local/state/tacr/coordination/`, not part of this repository);
+their outcomes are recorded in [FINDING_RESOLUTIONS](../decisions/FINDING_RESOLUTIONS.md).
+New specification issues should be reported to the project maintainers. Include a stable ID, author, approved spec revision, affected
 requirement, the ambiguous or failing scenario, proposed correction, and
 whether the issue blocks progress. Include only evidence that respects the
 independence boundary.

@@ -15,24 +15,25 @@ x86-64 Linux only.
 
 ## Installation and packaging
 
-Library version `0.1.0a1` (PEP 440 form of `0.1.0-alpha.1`) implements the
+Library version `0.1.0a2` (PEP 440 form of `0.1.0-alpha.2`) implements the
 TACR V1 Draft 2 wire protocol. The library version is independent of the
 wire version, and the wire specification is not frozen. There are no
 third-party runtime dependencies.
 
 ```sh
-python3 -m pip install tacr-0.1.0a1-py3-none-any.whl   # from a local wheel
+python3 -m pip install tacr-0.1.0a2-py3-none-any.whl   # from a local wheel
 python3 -m pip install ./implementations/python         # or from a checkout
 ```
 
-Build from a clean export with setuptools 61 or later. The wheel is
-byte-reproducible for a fixed `SOURCE_DATE_EPOCH`; the 0.1.0a1 release
-artifacts use `1796342400`. The sdist archive is not byte-reproducible
+Build from a clean export with setuptools 77 or later (PEP 639 license
+metadata). The wheel is byte-reproducible for a fixed `SOURCE_DATE_EPOCH`
+and setuptools version; the 0.1.0a2 release artifacts use `1796342400`
+and setuptools 84.2.1. The sdist archive is not byte-reproducible
 (the archive records build-time metadata); its extracted contents are.
 
 ```sh
-mkdir /tmp/tacr-src && git archive HEAD implementations/python | tar -x -C /tmp/tacr-src
-cd /tmp/tacr-src/implementations/python
+mkdir tacr-src && git archive HEAD implementations/python | tar -x -C tacr-src
+cd tacr-src/implementations/python
 SOURCE_DATE_EPOCH=1796342400 python3 -c \
   "from setuptools import build_meta as b; b.build_wheel('dist'); b.build_sdist('dist')"
 ```
@@ -192,3 +193,8 @@ covers process termination on the tested system.
 
 See the [qualification report](QUALIFICATION.md) for measured evidence and
 the [specification issue notes](SPEC_ISSUES.md) for local decisions.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE) (SPDX `Apache-2.0`). The wheel and
+sdist include the license file and declare `License-Expression: Apache-2.0`.

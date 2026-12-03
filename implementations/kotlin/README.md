@@ -14,7 +14,9 @@ run; see the M6 section of QUALIFICATION.md. The specification is a
 development draft and is not frozen. See [QUALIFICATION.md](QUALIFICATION.md)
 for the evidence and the limitations.
 
-No license has been assigned; licensing is the project owner's decision.
+Licensed under the [Apache License 2.0](LICENSE) (SPDX `Apache-2.0`), like the rest of the
+TACR repository. The library and sources jars carry the license in `META-INF/LICENSE`,
+and the POM declares it.
 
 ## Requirements and dependencies
 
@@ -154,10 +156,11 @@ one active transfer per role.
 - A call blocks on storage I/O for at most one frame or one work step.
 - The engine owns no thread, timer or clock.
 
-## Release 0.1.0-alpha.1 (local prerelease)
+## Release 0.1.0-alpha.2 (development prerelease)
 
 - Build the library and publish it to a local Maven repository: `./gradlew publish`. Output goes to `build/repo`; nothing is uploaded.
-- Coordinates: `tacr:tacr-kotlin:0.1.0-alpha.1`. The release includes a sources jar. The only runtime dependency is kotlin-stdlib.
+- Coordinates: `tacr:tacr-kotlin:0.1.0-alpha.2`. The release includes a sources jar. The only runtime dependency is kotlin-stdlib (Apache-2.0).
+- `0.1.0-alpha.2` differs from `0.1.0-alpha.1` only in license metadata and version; the library code is unchanged.
 - Integration guide: [docs/INTEGRATION_KOTLIN.md](docs/INTEGRATION_KOTLIN.md).
 - Standalone example: [examples/integration](examples/integration).
 - The interop test driver (`./gradlew interopJar`) is separate and is not published.

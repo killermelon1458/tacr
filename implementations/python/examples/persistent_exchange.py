@@ -1,6 +1,6 @@
 """Persistent TACR integration example: two SQLite-backed engines, no network.
 
-Run with the installed package (``pip install tacr-0.1.0a1-py3-none-any.whl``)
+Run with the installed package (``pip install tacr-0.1.0a2-py3-none-any.whl``)
 or from the repository root with ``PYTHONPATH=implementations/python``:
 
     python3 persistent_exchange.py [WORKDIR]

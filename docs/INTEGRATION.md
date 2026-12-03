@@ -8,8 +8,8 @@ decides when to retry or give up.
 
 | Library | Version | Language guide | Runnable examples |
 | --- | --- | --- | --- |
-| Python | `0.1.0a1` (wheel `tacr-0.1.0a1-py3-none-any.whl`) | [Python README](../implementations/python/README.md) | [`in_memory.py`](../implementations/python/examples/in_memory.py), [`persistent_exchange.py`](../implementations/python/examples/persistent_exchange.py) |
-| Kotlin/JVM | `0.1.0-alpha.1` (`tacr:tacr-kotlin`) | [Kotlin integration guide](../implementations/kotlin/docs/INTEGRATION_KOTLIN.md) | [`examples/integration`](../implementations/kotlin/examples/integration) |
+| Python | `0.1.0a2` (wheel `tacr-0.1.0a2-py3-none-any.whl`) | [Python README](../implementations/python/README.md) | [`in_memory.py`](../implementations/python/examples/in_memory.py), [`persistent_exchange.py`](../implementations/python/examples/persistent_exchange.py) |
+| Kotlin/JVM | `0.1.0-alpha.2` (`tacr:tacr-kotlin`) | [Kotlin integration guide](../implementations/kotlin/docs/INTEGRATION_KOTLIN.md) | [`examples/integration`](../implementations/kotlin/examples/integration) |
 
 Both libraries implement the same **TACR V1 Draft 2** wire protocol
 ([specification](../spec/v1/README.md), normative revision `cbd975a`; the
@@ -18,7 +18,8 @@ M6 clarifications there changed no frame bytes) and interoperate (M6 qualificati
 independent of the wire version. **The wire specification is not frozen**:
 a later draft may change frame bytes, so peers must run compatible library
 builds. These are development prereleases for experimental integration,
-not stable public releases. No license has been assigned yet.
+not stable public releases. TACR is licensed under the
+[Apache License 2.0](../LICENSE).
 
 ## 1. Mental model
 
@@ -180,7 +181,7 @@ authentication, encryption, peer identity or authorization; compression;
 exactly-once external side effects (make your hand-off idempotent);
 automatic timers, pacing or congestion control.
 
-## 8. Platform status of the 0.1 prereleases
+## 8. Platform status of the 0.1.0 prereleases
 
 | Item | Status |
 | --- | --- |

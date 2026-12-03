@@ -1,5 +1,12 @@
 # Codex adversarial Kotlin implementation review
 
+> **Supplementary note (2026-12-03, added for publication; the review below is
+> unchanged).** This is an AI-assisted review recorded at the time it was
+> written. M6-K-IMPL-01, shown below as "Open", was subsequently **fixed** in
+> Kotlin `dc986be`, `c18d687` and `32d9c04`; see the
+> [M6 qualification report](QUALIFICATION.md) and
+> [FINDING_RESOLUTIONS](../../decisions/FINDING_RESOLUTIONS.md).
+
 Reviewed implementation baseline `7e27563` and driver checkpoint
 `e98d4f3` against normative revision `0afdc1ff9bf2928e71a0708ace9517a31080f35f`.
 The Kotlin maintainer owns implementation changes.

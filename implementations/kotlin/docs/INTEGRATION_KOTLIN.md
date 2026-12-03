@@ -1,18 +1,18 @@
 # Integrating TACR V1 in Kotlin/JVM
 
-Library `0.1.0-alpha.1` is a development prerelease. It implements the TACR V1
+Library `0.1.0-alpha.2` is a development prerelease. It implements the TACR V1
 specification at revision `0afdc1ff9bf2928e71a0708ace9517a31080f35f`. It
 also conforms to `cbd975a`, which adds text-only M6 clarifications: live
 frame-cap pause (K-01) and input to restoring or paused transfers (D2R-11,
 K-02). The specification is a development draft and is **not frozen**. The library version is not the
-TACR wire version. No license has been assigned yet.
+TACR wire version. Licensed under Apache-2.0.
 
 ## Dependency
 
 | Item | Value |
 | --- | --- |
-| Coordinates | `tacr:tacr-kotlin:0.1.0-alpha.1` |
-| Repository | Local only. `./gradlew publish` in `implementations/kotlin` writes a Maven layout to `build/repo`. Nothing is uploaded or published anywhere. |
+| Coordinates | `tacr:tacr-kotlin:0.1.0-alpha.2` |
+| Repository | Not yet in any public Maven repository. `./gradlew publish` in `implementations/kotlin` writes a Maven layout to `build/repo`; nothing is uploaded. |
 | Runtime dependency | `org.jetbrains.kotlin:kotlin-stdlib:2.2.10` (which brings `org.jetbrains:annotations:13.0`). Nothing else. |
 | Bytecode | Java 8 (class file 52), compiled against the Java 8 API surface (`-Xjdk-release=1.8`). |
 | JDK APIs | `MessageDigest` (SHA-256), `SecureRandom`, `RandomAccessFile`/`FileChannel.force`, `java.io.File`. `java.nio.file` appears only in a guarded directory-fsync helper. |
@@ -22,7 +22,7 @@ Gradle:
 
 ```kotlin
 repositories { maven { url = uri("/path/to/tacr/implementations/kotlin/build/repo") } }
-dependencies { implementation("tacr:tacr-kotlin:0.1.0-alpha.1") }
+dependencies { implementation("tacr:tacr-kotlin:0.1.0-alpha.2") }
 ```
 
 The interop test driver (`tacr-interop-driver.jar`) is test tooling. It is
