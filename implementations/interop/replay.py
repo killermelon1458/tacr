@@ -45,7 +45,7 @@ def replay(trace, out, overrides):
             elif event == "exit":
                 if endpoint.process is not None:
                     assert endpoint.process.wait(timeout=20) == row["code"], row
-                    endpoint.stop()
+                    endpoint.stop(abrupt=row["code"] != 0)
             elif event == "source":
                 endpoint.put(row["name"], (origin / "inputs" / row["sha256"]).read_bytes())
             elif event == "remove_source":
@@ -70,4 +70,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("run replay with Python assertions enabled")
     main()

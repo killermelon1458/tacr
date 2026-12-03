@@ -22,12 +22,12 @@ qualification run so a concurrent Kotlin rebuild cannot change the peer.
 
 ```sh
 python3 implementations/interop/run.py \
-  --kotlin-command "java -Xmx256m -jar /absolute/path/to/tacr-interop-driver.jar" \
+  --kotlin-command "java -XX:-UsePerfData -Xmx256m -jar /absolute/path/to/tacr-interop-driver.jar" \
   --random 200
 ```
 
-Use `--only directed`, `--only fixtures`, `--only random` or
-`--only benchmark` to isolate stages. Default seed is 631000. The seed
+Use `--only directed`, `--only fixtures`, `--only invalid`,
+`--only random` or `--only benchmark` to isolate stages. Default seed is 631000. The seed
 ranges apply independently to the two directions. Test-only
 `--loopback` exercises the harness with two Python processes.
 

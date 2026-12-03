@@ -106,6 +106,7 @@ class Endpoint:
         line = self.read_line(monotonic() + TIMEOUT)
         if line != "READY\t1":
             raise DriverError(f"{self.name} did not acknowledge driver contract v1: {line!r}")
+        self.trace("ready", endpoint=self.name, incarnation=self.incarnation, pid=self.process.pid)
 
     def read_line(self, deadline):
         fd = self.process.stdout.fileno()
@@ -159,6 +160,8 @@ class Endpoint:
                 else:
                     self.call("CLOSE")
             self.process.wait(timeout=TIMEOUT)
+            if not abrupt and self.process.returncode != 0:
+                raise DriverError(f"{self.name} did not close cleanly: {self.process.returncode}")
         finally:
             if self.process.poll() is None:
                 self.process.kill()
@@ -420,11 +423,16 @@ def exchange(case, transfers, seed, *, fault=False, directed=False, collide=Fals
             endpoint.call("STEP")
             frame = endpoint.pull()
             if frame is not None:
+                assert 32 <= len(frame) <= CAP, (side, "invalid outgoing frame size")
                 if frame[5] == DATA:
                     outgoing_id = frame[8:24].hex()
                     index = int.from_bytes(frame[28:32], "big")
+                    transfer = by_id.get(outgoing_id)
+                    assert transfer is not None and index * transfer.chunk < len(transfer.data), (
+                        "invalid outgoing DATA index", side, outgoing_id, index
+                    )
                     mask = authorized[side].get(outgoing_id, 0)
-                    assert outgoing_id in by_id and mask & (1 << index), (
+                    assert mask & (1 << index), (
                         "DATA without a delivered request", side, outgoing_id, index
                     )
                     authorized[side][outgoing_id] = mask ^ (1 << index)
@@ -474,7 +482,7 @@ def cli():
     parser.add_argument("--keep", action="store_true", help="retain successful traces and native storage")
     parser.add_argument("--random", type=int, default=100, help="seeded trials per direction")
     parser.add_argument("--seed", type=int, default=631000)
-    parser.add_argument("--only", choices=("directed", "random", "fixtures", "benchmark"))
+    parser.add_argument("--only", choices=("directed", "random", "fixtures", "invalid", "benchmark"))
     args = parser.parse_args()
     args.artifacts.mkdir(parents=True, exist_ok=True)
     python = [sys.executable, str(HERE / "python_driver.py")]
@@ -507,6 +515,10 @@ def cli():
         from lifecycle import fixtures
         fixtures(new_case)
         print("Directed lifecycle fixtures passed", flush=True)
+    if args.only in (None, "invalid"):
+        from lifecycle import invalid_fixtures
+        invalid_fixtures(new_case)
+        print("Invalid-message fixtures passed", flush=True)
     if args.only in (None, "random"):
         for direction in range(2):
             for seed in range(args.seed, args.seed + args.random):

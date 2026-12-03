@@ -63,11 +63,11 @@ class FixtureTrace:
         self.identity = manifest_id("manifest")
         self.current_manifest = None
         self.handles = {}
+        self.handle_manifest = {}
         self.notified = 0
         self.live_handle = None
         self.cap = CAP
         self.crashed = False
-        self.recovery_output = None
         self.terminal_source = False
 
     def receive(self, name):
@@ -79,6 +79,7 @@ class FixtureTrace:
         if handle != "-":
             label = "h" + str(len(self.handles) + 1)
             self.handles[label] = handle
+            self.handle_manifest[label] = name
             self.notified += 1
             self.live_handle = label
         return diagnostic
@@ -124,7 +125,6 @@ class FixtureTrace:
     def restore(self):
         self.subject.restart(self.cap)
         self.crashed = False
-        self.recovery_output = None
         self.live_handle = None
         for _ in range(3000):
             status = self.subject.status(self.identity)
@@ -171,7 +171,7 @@ class FixtureTrace:
             if status == "OK":
                 self.live_handle = None
                 # Bind the manifest label to the admitted handle, not response metadata.
-                self.current_manifest = "conflict_over_retained_budget" if label == "h2" else None
+                self.current_manifest = self.handle_manifest[label]
         elif op == "expire":
             if "target" in step:
                 self.subject.call("REJECT", self.handles[step["target"]])
@@ -185,8 +185,6 @@ class FixtureTrace:
             self.subject.drain()
         elif op == "pull":
             response = self.subject.pull()
-            if response == VECTORS["recovery_manifest"]:
-                self.recovery_output = response
         elif op == "retry":
             selection = step.get("selection")
             status = self.subject.status(self.identity)
@@ -291,12 +289,7 @@ class FixtureTrace:
                 assert status.budget == value
             elif field == "completed_recovery_passes":
                 reply, parts = self.subject.request("PASSES", CONTEXT, self.identity)
-                if reply == "OK":
-                    assert parts == (str(value),)
-                elif value == 0:
-                    assert self.recovery_output is None
-                else:
-                    self.case.event("unobservable", field=field, expected=value)
+                assert reply == "OK" and parts == (str(value),), (field, value, reply, parts)
             else:
                 raise AssertionError(field)
 
@@ -309,6 +302,45 @@ def fixtures(new_case):
                     trace = FixtureTrace(case, side)
                     for step in scenario["steps"]:
                         trace.run(step)
+
+
+
+def invalid_fixtures(new_case):
+    """Run all invalid frames through the native endpoint in the specified phase."""
+    for side in range(2):
+        for entry in load("invalid-messages")["vectors"]:
+            name, phase = entry["name"], entry["state"]
+            with new_case(f"invalid-{side}-{name}") as case:
+                target, origin = case.endpoints[side], case.endpoints[1 - side]
+                manifest = entry["manifest"] or "manifest"
+                identity = manifest_id(manifest)
+                if phase == "OFFERED":
+                    assert send_fixture(target, manifest) == identity
+                elif phase is not None:
+                    assert send_fixture(origin, manifest) == identity
+                    frame = origin.pull()
+                    assert frame == VECTORS[manifest]
+                    if phase == "PENDING":
+                        assert target.receive(frame)[0] != "-"
+                    else:
+                        accept_wire(target, frame, identity)
+                    if phase in {"WAIT_RECOVERY", "VERIFIED"}:
+                        target.retry(identity)
+                        origin.receive(target.pull())
+                        while (chunk := origin.pull()) is not None:
+                            if phase == "WAIT_RECOVERY" and chunk == VECTORS["data_0"]:
+                                chunk = VECTORS["collision_data_0"]
+                            target.receive(chunk)
+                        target.drain()
+                while target.pull() is not None:
+                    pass
+                cap = min(entry["local_cap"], CAP)
+                target.call("LIMITS", cap, 16 * 1024**2)
+                before = target.status(identity)
+                handle, _ = target.receive(BAD[name])
+                assert handle == "-", (name, "unexpected offer")
+                assert target.status(identity) == before, (name, "state changed")
+                assert target.pull() is None, (name, "unexpected frame")
 
 
 def additional(new_case):
@@ -348,6 +380,32 @@ def additional(new_case):
             sender.call("CANCEL", CONTEXT, identity)
             assert sender.status(identity).phase == "ABANDONED"
             assert sender.pull() is None
+        with new_case(f"coupled-restart-{side}") as case:
+            sender, receiver = case.endpoints[side], case.endpoints[1 - side]
+            identity = send_fixture(sender, "manifest")
+            accept_wire(receiver, sender.pull(), identity)
+            receiver.retry(identity, "0")
+            sender.receive(receiver.pull())
+            receiver.receive(sender.pull())
+            assert receiver.status(identity).validated == "1"
+            assert sender.status(identity).phase == "OFFERED"
+            for endpoint in (sender, receiver):
+                endpoint.stop(abrupt=True)
+            for endpoint in (receiver, sender):
+                endpoint.start()
+            assert receiver.status(identity).paused == "RESTORE"
+            receiver.drain()
+            assert receiver.missing(identity) == [1, 2]
+            receiver.retry(identity)
+            sender.receive(receiver.pull())
+            while (outgoing := sender.pull()) is not None:
+                receiver.receive(outgoing)
+            receiver.drain()
+            sender.receive(receiver.pull())
+            receiver.receive(sender.pull())
+            assert sender.status(identity).phase == "SENT_COMPLETE"
+            assert receiver.status(identity).phase == "CONFIRMED"
+            receiver.verify_output(identity, SOURCE["manifest"])
         with new_case(f"terminal-{side}") as case:
             a, b = case.endpoints[side], case.endpoints[1 - side]
             t = Transfer(identifier(57), side, b"", 1, 112)
@@ -402,13 +460,18 @@ def benchmark(new_case):
                 sender.drain()
                 preparation = monotonic() - start
                 start = monotonic()
+                sender.call("LIMITS", transfer.budget, 16 * 1024**2)
+                receiver.call("LIMITS", transfer.budget, 16 * 1024**2)
                 accept_wire(receiver, sender.pull(), key)
                 receiver.retry(key)
                 sender.receive(receiver.pull())
                 frames = 0
+                input_seconds = 0.0
                 while (frame := sender.pull()) is not None:
                     assert frame[5] == DATA
+                    started = monotonic()
                     receiver.receive(frame)
+                    input_seconds += monotonic() - started
                     frames += 1
                 delivery = monotonic() - start
                 assert frames == (size + transfer.chunk - 1) // transfer.chunk
@@ -426,6 +489,7 @@ def benchmark(new_case):
                     "source": direction, "bytes": size, "chunk": transfer.chunk,
                     "budget": transfer.budget, "seconds": elapsed, "data_frames": frames,
                     "prepare_s": preparation, "delivery_s": delivery,
+                    "data_receive_calls_s": input_seconds,
                     "verify_and_confirm_s": finalization,
                     "mib_per_second": size / 1024**2 / elapsed,
                     "initial_kib": initial, "peak_kib": peaks
