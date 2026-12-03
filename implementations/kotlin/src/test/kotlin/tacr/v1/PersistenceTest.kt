@@ -501,4 +501,41 @@ class PersistenceTest {
             dir.deleteRecursively()
         }
     }
+
+    /** M6 (Codex): CRC-valid local metadata with impossible geometry is quarantined; open never aborts. */
+    @Test
+    fun malformedPersistedGeometryIsQuarantined() {
+        val dir = Files.createTempDirectory("tacr-geom").toFile()
+        try {
+            val src = File(dir, "src").apply { mkdirs() }
+            File(src, "a.bin").writeBytes(ByteArray(3000) { it.toByte() })
+            val tx = TacrEngine.open(MemoryStateStore(), DirectoryStorage(src))
+            val keys = (1..2).map { (tx.send("ctx", "a.bin", 100, 4096) as SendResult.Created).key }
+            while (tx.work().moreWork) {}
+            val frames = keys.map { tx.poll("ctx")!!.frame }
+            val state = File(dir, "rx")
+            run {
+                val rx = TacrEngine.open(FileStateStore(state), DirectoryStorage(src, File(dir, "dst")))
+                for ((n, f) in frames.withIndex()) {
+                    val offer = (rx.receive("ctx", f).events.single() as TacrEvent.OfferReceived).offer
+                    assertTrue(rx.accept(offer, "out$n.bin") is AcceptResult.Accepted)
+                }
+                rx.close()
+            }
+            val bad = keys[0]
+            val store = FileStateStore(state)
+            val r = StateRecord.decode(store.read(Keys.storeKey(bad), "s")!!)!!
+            val forged = StateRecord(r.role, r.phase, r.reason, r.context, r.transferId, r.storageRef, r.policyTag,
+                (1L shl 61) + (1L shl 29), 1, r.budget, r.tag, r.wholeDigest, r.manifestBinding, r.recoveryBinding, r.validated)
+            store.write(Keys.storeKey(bad), "s", forged.encode())
+            val rx = TacrEngine.open(store, DirectoryStorage(src, File(dir, "dst")))
+            assertEquals(setOf(Keys.storeKey(bad)), rx.quarantined().keys)
+            assertNull(rx.status(bad))
+            val good = TransferKey("ctx", keys[1].transferId)
+            assertEquals(Phase.RECEIVING, rx.status(good)!!.phase, "unrelated record restores")
+            rx.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

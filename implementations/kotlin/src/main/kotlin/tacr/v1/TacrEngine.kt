@@ -159,7 +159,7 @@ public class TacrEngine private constructor(
         val clean = store.beginSession()
         previousSessionClean = clean
         val events = ArrayList<TacrEvent>()
-        for (sk in store.keys()) load(sk, !clean, events)
+        for (sk in store.keys()) safeLoad(sk, !clean, events)
         restoreEvents = events
     }
 
@@ -1012,7 +1012,7 @@ public class TacrEngine private constructor(
         closeHandles(t)
         unregister(t)
         val events = ArrayList<TacrEvent>()
-        val nt = load(t.storeKey, t.needsRevalidation, events) ?: return false
+        val nt = safeLoad(t.storeKey, t.needsRevalidation, events) ?: return false
         if (intents != null && nt.phase == Phase.OFFERED && nt.paused == null) {
             intents.first?.let { if (it.size == nt.chunkCount) nt.pendingData = it }
             nt.manifestPending = intents.second
@@ -1267,6 +1267,19 @@ public class TacrEngine private constructor(
      * Loads and validates one persisted record, reopens storage as applicable
      * and schedules restore work. Malformed records fail closed (quarantine).
      */
+    /**
+     * [load] with a fail-closed backstop: an unexpected runtime exception while
+     * restoring one record (malformed but CRC-valid local metadata) quarantines
+     * that record instead of aborting [open]; other records are unaffected.
+     */
+    private fun safeLoad(sk: String, uncertain: Boolean, events: MutableList<TacrEvent>): Transfer? = try {
+        load(sk, uncertain, events)
+    } catch (e: RuntimeException) {
+        val key = Keys.parse(sk)
+        key?.let { k -> transfers[k]?.let { closeHandles(it); unregister(it) } }
+        quarantine(sk, "restore error: $e", key)
+    }
+
     private fun load(sk: String, uncertain: Boolean, events: MutableList<TacrEvent>): Transfer? {
         val names = try { store.names(sk) } catch (e: IOException) { return quarantine(sk, "unreadable: ${e.message}", null) }
         val sBytes = try { store.read(sk, "s", StateRecord.MAX_V1_ENCODED) } catch (e: IOException) { return quarantine(sk, "unreadable: ${e.message}", null) }
@@ -1283,6 +1296,8 @@ public class TacrEngine private constructor(
         val rec = StateRecord.decode(sBytes) ?: return quarantine(sk, "malformed state record", null)
         val key = rec.key
         if (!Keys.valid(rec.context) || Keys.storeKey(key) != sk) return quarantine(sk, "key mismatch", null)
+        // Validate the persisted layout before any size arithmetic derived from it (N, 112 + 4N, 32N).
+        if (!Capacity.fits(rec.length, rec.chunkSize, rec.budget)) return quarantine(sk, "persisted geometry invalid", key)
         val t = Transfer(key, rec.role)
         t.phase = rec.phase
         t.reason = rec.reason
