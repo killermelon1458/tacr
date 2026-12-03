@@ -389,4 +389,22 @@ class PersistenceTest {
         ep.drainRestore()
         assertEquals(listOf(0, 1), ep.engine.missing(k).toList())
     }
+
+    /** M6 regression (cross-language collision-restart case): retry during restore is deferred, not refused. */
+    @Test
+    fun retryDuringRestoreIsAppliedAfterRevalidation() {
+        val ep = Endpoint()
+        val k = ep.setupReceiver("manifest", Phase.RECEIVING, listOf(0, 2))
+        ep.storage.durable(ep.destRef(k))[0] = 0x7F // chunk 0 damaged below the engine
+        ep.restart()
+        assertTrue(ep.engine.status(k)!!.restoring)
+        assertTrue(ep.engine.retry(k), "retry accepted while restoring")
+        assertNull(ep.engine.poll("ctx"), "nothing is emitted before revalidation completes")
+        ep.drainRestore()
+        val out = ep.engine.poll("ctx")
+        assertNotNull(out)
+        assertEquals(MessageType.REQUEST_DATA, out!!.type)
+        assertEquals(listOf(0, 1), ep.engine.missing(k).toList(), "selection reflects the revalidated V")
+        assertThrows(IllegalArgumentException::class.java) { ep.engine.retry(k, listOf(99)) }
+    }
 }

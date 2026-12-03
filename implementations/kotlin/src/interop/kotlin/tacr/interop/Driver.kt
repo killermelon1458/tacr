@@ -124,7 +124,8 @@ internal class Driver(root: File, frameCap: Long, maxObject: Long?) {
         }
         "ACCEPT" -> {
             val o = offers.remove(a[0]) ?: refuse("STALE_OFFER", "unknown handle")
-            when (val r = engine.accept(o, a[1])) {
+            // Policy-free admission: the harness requests data explicitly (RETRY), as with Python.
+            when (val r = engine.accept(o, a[1], requestMissing = false)) {
                 is AcceptResult.Accepted -> emptyList()
                 is AcceptResult.Refused -> refuse(r.reason.name, r.detail)
             }

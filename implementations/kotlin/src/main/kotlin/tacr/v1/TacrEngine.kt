@@ -100,6 +100,9 @@ public class TacrEngine private constructor(
         var job: Job? = null
         var paused: PauseCause? = null
         var restoring = false
+        /** Application retry received while restoring; applied when revalidation completes (volatile). */
+        var retryAfterRestore = false
+        var retryAfterRestoreSelection: Collection<Int>? = null
         var needsRevalidation = false
         var progressSeq = 0L
         var recoveryPasses = 0
@@ -648,6 +651,11 @@ public class TacrEngine private constructor(
             t.needsRevalidation = false
             t.restoring = false
             continueActive(t)
+            if (t.retryAfterRestore && t.phase.isActive && t.paused == null) {
+                t.retryAfterRestore = false
+                applyRetry(t, t.retryAfterRestoreSelection)
+            }
+            t.retryAfterRestoreSelection = null
         }
     }
 
@@ -845,7 +853,8 @@ public class TacrEngine private constructor(
     /**
      * Runs bounded local work (preparation, recovery-list generation,
      * verification, scans, restore revalidation) round-robin across transfers,
-     * reading at most about [maxBytes] bytes (at least one step).
+     * reading at most about [maxBytes] bytes (at least one step). Returns after
+     * the first job that completes, so each call commits at most one local transition.
      */
     @JvmOverloads
     public fun work(maxBytes: Long = limits.workStepBytes.toLong()): WorkResult = synchronized(lock) {
@@ -866,6 +875,9 @@ public class TacrEngine private constructor(
                 if (done) {
                     t.job = null
                     job.onDone(events)
+                    // At most one job completion (one committed transition) per call, so the
+                    // application observes each local phase, e.g. a restored SCAN_RECOVERY.
+                    break
                 }
             } catch (e: JobAbort) {
                 t.job = null
@@ -888,23 +900,35 @@ public class TacrEngine private constructor(
     /**
      * Explicit application retry (STATE_MACHINE §4): reoffer in OFFERED; request
      * the [selection] (default: all current holes) in RECEIVING / REPAIR; resend
-     * REQUEST_RECOVERY in WAIT_RECOVERY; resend COMPLETE in VERIFIED. Returns
-     * false when nothing applies. A paused transfer needs [resume].
+     * REQUEST_RECOVERY in WAIT_RECOVERY; resend COMPLETE in VERIFIED; resume
+     * bounded local work in PREPARING / VERIFY_* / SCAN_RECOVERY. During restore
+     * revalidation the retry is remembered and applied when revalidation
+     * completes (the selection is then checked against the revalidated V).
+     * Returns false when nothing applies. A paused transfer needs [resume].
      */
     @JvmOverloads
     public fun retry(key: TransferKey, selection: Collection<Int>? = null): Boolean = synchronized(lock) {
         checkOpen()
         val t = transfers[key] ?: return false
-        if (t.paused != null || t.restoring) return false
+        if (t.paused != null || !t.phase.isActive && t.phase != Phase.VERIFIED) return false
+        if (selection != null) {
+            val n = t.chunkCount
+            require(selection.all { it in 0 until n }) { "selection index out of range" }
+        }
+        if (t.restoring) {
+            t.retryAfterRestore = true
+            t.retryAfterRestoreSelection = selection?.toList()
+            return true
+        }
+        applyRetry(t, selection)
+    }
+
+    private fun applyRetry(t: Transfer, selection: Collection<Int>?): Boolean {
         when (t.phase) {
             Phase.OFFERED -> t.manifestPending = true
             Phase.RECEIVING, Phase.REPAIR -> {
                 val n = t.chunkCount
-                val sel = if (selection == null) t.validated!!.complement() else {
-                    require(selection.all { it in 0 until n }) { "selection index out of range" }
-                    ChunkBitmap.of(n, selection)
-                }
-                t.selection = sel
+                t.selection = if (selection == null) t.validated!!.complement() else ChunkBitmap.of(n, selection)
             }
             Phase.WAIT_RECOVERY -> t.recoveryPending = true
             Phase.VERIFIED -> t.completePending = true
@@ -913,7 +937,7 @@ public class TacrEngine private constructor(
             }
             else -> return false
         }
-        true
+        return true
     }
 
     /** Selects missing chunks to request (custom selection policy). Same as [retry] with a selection. */
