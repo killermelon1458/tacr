@@ -32,3 +32,19 @@ incompatible. This candidate uses the same provisional version octet.
   Clarified control fairness and duplicate offers after completion.
 - Added budget, integer, scheduler and storage restart regressions. Existing
   canonical frame bytes are unchanged.
+
+## M6 clarifications
+
+Cross-language M6 qualification found no wire defect. These clarifications
+record behaviour both qualified implementations already exhibit. Frame
+bytes, fixtures and capacity are unchanged.
+
+- K-01: a live frame-cap reduction below an active receiver's retained B
+  pauses the transfer for resources instead of producing requests whose
+  DATA replies would always be rejected (Resource limits).
+- D2R-11 and K-02: frames for a transfer that is restoring or paused do
+  not change validated state, reply or count as progress, and may be
+  discarded; retry provides liveness. A resource-paused receiver MAY
+  classify a known-key MANIFEST, including failing a conflict as
+  MANIFEST_CONFLICT, or MAY discard it (Storage §4, Recovering active
+  receiver progress).
