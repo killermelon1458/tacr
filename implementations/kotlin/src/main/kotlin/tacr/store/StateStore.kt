@@ -86,6 +86,9 @@ public class MemoryStateStore : StateStore {
  * `<name>.tmp`, is fsynced, renamed over `<name>` and the directory is
  * fsynced. Rename within one directory is atomic on POSIX filesystems.
  *
+ * Requires POSIX rename-over-existing semantics (Linux, Android, macOS);
+ * Windows is not supported by this adapter.
+ *
  * Directory fsync uses `java.nio.channels.FileChannel.open(Path)` when the
  * runtime provides `java.nio.file` (desktop JVM, Android API 26+). Without it
  * (Android < 26) [directorySyncSupported] is false and rename durability
@@ -162,7 +165,8 @@ public class FileStateStore(private val root: File) : StateStore {
 
     @Synchronized override fun beginSession(): Boolean {
         val marker = File(root, SESSION)
-        val clean = !marker.exists() || marker.readText() == "clean"
+        // A missing marker is clean only for an empty store; a damaged marker is unclean.
+        val clean = if (!marker.exists()) keys().isEmpty() else marker.readText() == "clean"
         writeMarker("open")
         return clean
     }

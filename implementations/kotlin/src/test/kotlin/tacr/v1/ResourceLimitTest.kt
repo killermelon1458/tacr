@@ -30,6 +30,11 @@ class ResourceLimitTest {
         // identical repeats and conflicts at existing pending keys do not consume quota
         assertNull(ep.engine.receive("a", manifest(1, 10, 5, 200)).violation)
         assertEquals(3, ep.engine.pendingOffers().size)
+        // D2R-14 local choice: at a pending key, conflict classification precedes the (exhausted) budget check
+        val r = ep.engine.receive("a", manifest(1, 12, 5, 200))
+        assertNull(r.violation)
+        assertEquals(1, r.events.filterIsInstance<TacrEvent.OfferConflict>().size)
+        assertEquals(3, ep.engine.pendingOffers().size)
     }
 
     @Test

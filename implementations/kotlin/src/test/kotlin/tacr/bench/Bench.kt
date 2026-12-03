@@ -102,6 +102,7 @@ object Bench {
         val layout = ChunkLayout.of(bytes, c)
         val passBuf = ByteArray(64 * 1024)
         for ((label, crc, sha, whole) in listOf(
+            listOf("restore revalidation readback (CRC only, D2R-12)", true, false, false),
             listOf("ordinary prepare (CRC list + whole SHA)", true, false, true),
             listOf("recovery list (CRC + per-chunk SHA + whole SHA)", true, true, true),
         ).map { Quad(it[0] as String, it[1] as Boolean, it[2] as Boolean, it[3] as Boolean) }) {

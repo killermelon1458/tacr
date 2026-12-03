@@ -132,10 +132,14 @@ class SchedulingTest {
                 assertEquals(if (cap >= m.frameSize) Violation.ADMISSION else Violation.FRAME_SIZE, v, "cap=$cap")
                 assertTrue(ep.engine.pendingOffers().isEmpty())
             }
-            // an accepted receiver classifies a known-key MANIFEST by the actual frame cap only
+            // an accepted receiver classifies a known-key MANIFEST by the actual frame cap only,
+            // also while paused for resources (runtime reduction behaves like restore)
             val known = Endpoint()
             val kk = known.setupReceiver("manifest", Phase.RECEIVING)
-            known.engine.updateLimits(FIXTURE_LIMITS.copy(maxFrameBytes = cap))
+            val ev = known.engine.updateLimits(FIXTURE_LIMITS.copy(maxFrameBytes = cap))
+            assertEquals(if (admitted) 0 else 1, ev.filterIsInstance<TacrEvent.Paused>().size, "runtime cap=$cap")
+            assertEquals(if (admitted) null else PauseCause.RESOURCES, known.engine.status(kk)!!.paused)
+            if (!admitted) assertEquals(Violation.UNAVAILABLE, known.engine.receive("ctx", f("data_0")).violation, "no DATA while paused")
             val conflict = f("same_object_other_budget")
             val cv = known.engine.receive("ctx", f("manifest")).violation
             if (cap >= m.frameSize) {
@@ -155,6 +159,11 @@ class SchedulingTest {
             e2.restart(FIXTURE_LIMITS.copy(maxFrameBytes = cap))
             assertEquals(if (admitted) null else PauseCause.RESOURCES, e2.engine.status(k)!!.paused, "restore cap=$cap")
             assertEquals(b, e2.engine.status(k)!!.budget)
+            if (!admitted && f("same_object_other_budget").size <= cap) {
+                assertNull(e2.engine.receive("ctx", f("manifest")).violation, "identical while paused for resources")
+                assertNull(e2.engine.receive("ctx", f("same_object_other_budget")).violation)
+                assertEquals(Reason.MANIFEST_CONFLICT, e2.engine.status(k)!!.reason, "restored, paused receiver still classifies")
+            }
         }
     }
 
@@ -170,5 +179,24 @@ class SchedulingTest {
         ep.drainRestore()
         ep.reopenClean()
         assertTrue(ep.engine.previousSessionClean)
+    }
+}
+
+class FileStoreSessionTest {
+    @org.junit.jupiter.api.Test
+    fun missingOrDamagedMarkerWithRecordsIsUnclean() {
+        val dir = java.nio.file.Files.createTempDirectory("tacr-session").toFile()
+        try {
+            val st = tacr.store.FileStateStore(dir)
+            org.junit.jupiter.api.Assertions.assertTrue(st.beginSession(), "fresh empty store")
+            st.write("k00-x", "s", byteArrayOf(1))
+            st.endSession()
+            java.io.File(dir, "SESSION").delete()
+            org.junit.jupiter.api.Assertions.assertFalse(tacr.store.FileStateStore(dir).beginSession())
+            java.io.File(dir, "SESSION").writeText("cle")
+            org.junit.jupiter.api.Assertions.assertFalse(tacr.store.FileStateStore(dir).beginSession())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

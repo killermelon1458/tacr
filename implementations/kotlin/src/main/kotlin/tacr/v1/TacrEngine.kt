@@ -177,12 +177,24 @@ public class TacrEngine private constructor(
         if (!uncertain) store.endSession()
     }
 
-    /** Replaces local limits. Retained B and chunk geometry are unchanged; paused work resumes only via [resume]. */
-    public fun updateLimits(newLimits: EngineLimits): Unit = synchronized(lock) {
+    /**
+     * Replaces local limits. Retained B and chunk geometry are unchanged. As on
+     * restore, an active receiver whose retained B now exceeds the frame cap is
+     * paused for resources (returned as [TacrEvent.Paused]); it continues only
+     * via [resume] once compatible limits are back, or is abandoned.
+     */
+    public fun updateLimits(newLimits: EngineLimits): List<TacrEvent> = synchronized(lock) {
         limits = newLimits
         if (buffer.size != newLimits.workStepBytes && transfers.values.none { it.job != null }) {
             buffer = ByteArray(newLimits.workStepBytes)
         }
+        val events = ArrayList<TacrEvent>()
+        for (t in bySerial.values) {
+            if (t.role == Role.RECEIVER && t.phase.isActive && t.paused == null && t.budget > newLimits.maxFrameBytes) {
+                pause(t, PauseCause.RESOURCES, null, events)
+            }
+        }
+        events
     }
 
     // ================================================================== sender
@@ -434,7 +446,9 @@ public class TacrEngine private constructor(
             if (t.role == Role.SENDER) return Violation.ROLE_COLLISION
             when {
                 t.phase == Phase.FAILED || t.phase == Phase.ABANDONED -> return Violation.TERMINAL
-                t.paused != null || t.restoring -> return Violation.UNAVAILABLE
+                // Paused for resources: classification needs no storage and uses the actual frame cap
+                // (RESOURCE_LIMITS). Restoring or I/O-paused transfers drop input (D2R-11 local choice).
+                t.restoring || t.paused == PauseCause.IO -> return Violation.UNAVAILABLE
                 t.phase.isVerified -> if (m.hasTag(t.tag!!)) t.completePending = true
                 m.hasTag(t.tag!!) -> {}
                 else -> fail(t, Reason.MANIFEST_CONFLICT, events)
