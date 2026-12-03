@@ -1,2 +1,5 @@
 .work/
 __pycache__/
+*.egg-info/
+implementations/python/build/
+implementations/python/dist/

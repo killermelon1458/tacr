@@ -9,9 +9,34 @@ The supported Python range is CPython 3.11 and later in the 3.x series.
 Independent qualification ran on CPython 3.12.3. The SQLite adapter
 requires POSIX file locking, SQLite with `blobopen` support, and a local
 filesystem that honors SQLite's locking and sync operations. The core and
-memory adapter do not depend on POSIX facilities. Install with
-`python3 -m pip install ./implementations/python` from the repository root.
-The package uses setuptools 61 or later to build.
+memory adapter do not depend on POSIX facilities. Qualification ran on
+x86-64 Linux only.
+
+## Installation and packaging
+
+Library version `0.1.0a1` (PEP 440 form of `0.1.0-alpha.1`) implements the
+TACR V1 Draft 2 wire protocol. The library version is independent of the
+wire version, and the wire specification is not frozen. There are no
+third-party runtime dependencies.
+
+```sh
+python3 -m pip install tacr-0.1.0a1-py3-none-any.whl   # from a local wheel
+python3 -m pip install ./implementations/python         # or from a checkout
+```
+
+Build from a clean checkout with setuptools 61 or later. The wheel is
+byte-reproducible when `SOURCE_DATE_EPOCH` is set; the sdist is not
+byte-reproducible because it records file modification times.
+
+```sh
+cd implementations/python
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 -c \
+  "from setuptools import build_meta as b; b.build_wheel('dist'); b.build_sdist('dist')"
+```
+
+The test suite reads the normative fixtures from `spec/v1` in the repository
+and is not runnable from the sdist alone:
+`PYTHONPATH=implementations/python python3 -m unittest discover -s implementations/python/tests`.
 
 ## Application API
 
@@ -48,6 +73,14 @@ root.
 ```sh
 PYTHONPATH=implementations/python python3 implementations/python/examples/in_memory.py
 ```
+
+For a persistent integration with SQLite stores, a lossy in-memory
+transport, explicit admission, application retries, a receiver restart,
+verified-output handoff, acknowledgment and purge, run
+`python3 implementations/python/examples/persistent_exchange.py` (it works
+against an installed wheel without `PYTHONPATH`). The repository's
+`docs/INTEGRATION.md` explains the application responsibilities in more
+detail.
 
 Use these same calls with durable storage. On restart, reopen the same
 database and construct a new engine. Reapply application deadlines, service
