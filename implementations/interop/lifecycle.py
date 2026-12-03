@@ -1,0 +1,432 @@
+"""Directed native endpoint traces and matched desktop measurements."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+from time import monotonic
+
+from harness import (
+    ACK, CAP, COMPLETE, CONTEXT, DATA, FIXTURES, REQUEST_DATA, DriverDied,
+    Transfer, b64, identifier,
+)
+
+
+def load(name):
+    return json.loads((FIXTURES / (name + ".json")).read_text())
+
+
+WIRE = load("wire-messages")
+VECTORS = {row["name"]: bytes.fromhex(row["frame_hex"]) for row in WIRE["vectors"]}
+BAD = {row["name"]: bytes.fromhex(row["frame_hex"]) for row in load("invalid-messages")["vectors"]}
+SOURCE = {name: bytes.fromhex(raw) for name, raw in WIRE["sources"].items()}
+SHAPES = {row["name"]: row["expected"] for row in WIRE["vectors"] if row["manifest"] is None}
+
+
+def manifest_id(name):
+    return VECTORS[name][8:24].hex()
+
+
+def send_fixture(sender, name):
+    identity = manifest_id(name)
+    geometry = SHAPES[name]
+    sender.put(identity, SOURCE[name])
+    sender.send(identity, identity, geometry["C"], geometry["B"])
+    sender.drain()
+    return identity
+
+
+def accept_wire(receiver, frame, identity):
+    handle, reason = receiver.receive(frame)
+    assert handle != "-" and reason == "-", (handle, reason)
+    receiver.accept(handle, identity)
+
+
+def assert_empty_output(endpoint, identity):
+    assert endpoint.call("OUTPUT", CONTEXT, identity, "unauthorized") == ("-",)
+
+
+def mask_indexes(frame):
+    assert frame[5] == REQUEST_DATA
+    mask = int.from_bytes(frame[28:-4], "little")
+    return [i for i in range(mask.bit_length()) if (mask >> i) & 1]
+
+
+def event_diagnostics(result):
+    return {field.upper() for field in result if field != "-"}
+
+
+class FixtureTrace:
+    def __init__(self, case, subject):
+        self.case = case
+        self.subject = case.endpoints[subject]
+        self.other = case.endpoints[1 - subject]
+        self.identity = manifest_id("manifest")
+        self.current_manifest = None
+        self.handles = {}
+        self.notified = 0
+        self.live_handle = None
+        self.cap = CAP
+        self.crashed = False
+        self.recovery_output = None
+        self.terminal_source = False
+
+    def receive(self, name):
+        frame = (VECTORS | BAD)[name]
+        self.identity = frame[8:24].hex()
+        handle, diagnostic = self.subject.receive(frame)
+        if frame[5] == REQUEST_DATA and diagnostic == "-":
+            self.last_request = mask_indexes(frame)
+        if handle != "-":
+            label = "h" + str(len(self.handles) + 1)
+            self.handles[label] = handle
+            self.notified += 1
+            self.live_handle = label
+        return diagnostic
+
+    def setup(self, step):
+        name = step["manifest"]
+        self.current_manifest = name
+        if step["role"] == "sender":
+            self.identity = send_fixture(self.subject, name)
+            return
+        self.identity = send_fixture(self.other, name)
+        raw = self.other.pull()
+        assert raw == VECTORS[name], (name, "peer generated different manifest")
+        accept_wire(self.subject, raw, self.identity)
+        phase = step["phase"]
+        if phase == "VERIFIED":
+            for index in range(self.subject.status(self.identity).count):
+                self.receive("data_" + str(index))
+            self.subject.drain()
+        elif phase == "REPAIR":
+            # Send real fixture bytes for every setup slot and induce recovery
+            # with the same-CRC collision, then damage and restore to obtain
+            # the exact requested sparse durable repair state.
+            for frame in ("collision_data_0", "data_1", "data_2"):
+                self.receive(frame)
+            self.subject.drain()
+            self.receive("recovery_manifest")
+            self.subject.drain()
+            if 0 in step["validated"]:
+                self.receive("data_0")
+            if 1 not in step["validated"] or 2 not in step["validated"]:
+                removed = next(i for i in (1, 2) if i not in step["validated"])
+                self.damage(removed, bytes([SOURCE[name][removed * 9] ^ 1]))
+                self.restore()
+        else:
+            for index in step.get("validated", ()):
+                self.receive("data_" + str(index))
+
+    def damage(self, index, raw):
+        offset = index * SHAPES[self.current_manifest]["C"]
+        self.subject.call("DAMAGE", CONTEXT, self.identity, offset, b64(raw))
+
+    def restore(self):
+        self.subject.restart(self.cap)
+        self.crashed = False
+        self.recovery_output = None
+        self.live_handle = None
+        for _ in range(3000):
+            status = self.subject.status(self.identity)
+            if status is None or status.paused != "RESTORE":
+                return
+            self.subject.call("STEP")
+        raise AssertionError("fixture restore did not finish")
+
+    def run(self, step):
+        op = step["op"]
+        expected = step.get("expect", {})
+        self.case.event("fixture_step", op=op, step=step)
+        if "local_cap" in step:
+            self.cap = step["local_cap"]
+            if op != "restart":
+                self.subject.call("LIMITS", self.cap, 16 * 1024**2)
+        response = None
+        if op == "setup":
+            self.setup(step)
+        elif op == "receive":
+            if step.get("cut") == "interrupted_write":
+                damage = step.get("damage")
+                target = int.from_bytes(VECTORS[step["frame"]][28:32], "big")
+                if damage is None:
+                    affected = [i for i in step["affected"] if i != target]
+                    damage = {"index": affected[0], "xor_first_byte": 1}
+                index = damage["index"]
+                chunk = (VECTORS[damage["source_from"]][32:-4] if "source_from" in damage
+                         else bytes([SOURCE[self.current_manifest][index * 9] ^ damage["xor_first_byte"]]))
+                self.damage(index, chunk)
+                self.subject.call("ARM", "CHUNK_DURABLE")
+                self.kill_on(lambda: self.receive(step["frame"]), expected)
+                return
+            if step.get("cut") == "after_bytes_before_progress":
+                self.subject.call("ARM", "CHUNK_DURABLE")
+                self.kill_on(lambda: self.receive(step["frame"]), expected)
+                return
+            response = self.receive(step["frame"])
+        elif op == "accept":
+            label = step["target"]
+            handle = self.handles[label]
+            status, fields = self.subject.request("ACCEPT", handle, self.identity)
+            response = fields[0] if status == "ERR" else None
+            if status == "OK":
+                self.live_handle = None
+                # Bind the manifest label to the admitted handle, not response metadata.
+                self.current_manifest = "conflict_over_retained_budget" if label == "h2" else None
+        elif op == "expire":
+            if "target" in step:
+                self.subject.call("REJECT", self.handles[step["target"]])
+                self.live_handle = None
+            else:
+                self.subject.call("EXPIRE", CONTEXT, self.identity)
+        elif op == "restart":
+            self.restore()
+        elif op == "resume":
+            self.subject.call("RESUME", CONTEXT, self.identity)
+            self.subject.drain()
+        elif op == "pull":
+            response = self.subject.pull()
+            if response == VECTORS["recovery_manifest"]:
+                self.recovery_output = response
+        elif op == "retry":
+            selection = step.get("selection")
+            status = self.subject.status(self.identity)
+            _, response = self.subject.request("RETRY", CONTEXT, self.identity, "*" if selection is None
+                                              else ",".join(map(str, selection)) or "-")
+            if response:
+                assert status.phase in {"VERIFIED_UNCONFIRMED_EXPIRED", "CONFIRMED"}, response
+        elif op == "work":
+            if step.get("cut") == "before_repair_checkpoint":
+                self.subject.call("ARM", "SCAN_CHECKPOINT")
+                self.kill_on(self.subject.drain, expected)
+                return
+            self.subject.drain()
+        elif op == "release":
+            assert self.subject.status(self.identity).release
+            self.subject.remove_source(self.identity)
+            self.terminal_source = True
+        elif op == "purge":
+            self.subject.call("PURGE", CONTEXT, self.identity)
+        elif op == "substitute_source":
+            source = self.subject.root / "source" / self.identity
+            raw = source.read_bytes()
+            offset = step["index"] * SHAPES[self.current_manifest]["C"]
+            replacement = VECTORS[step["source_from"]][32:-4]
+            self.subject.put(self.identity, raw[:offset] + replacement + raw[offset + len(replacement):])
+        elif op == "repeat":
+            response = set()
+            for _ in range(step["count"]):
+                for name in step.get("inputs", [step.get("input")]):
+                    self.receive(name)
+                for _ in range(step["pulls_per_input"]):
+                    raw = self.subject.pull()
+                    if raw:
+                        response.add(raw)
+        else:
+            raise AssertionError(op)
+        self.check(expected, response)
+
+    def kill_on(self, operation, expected):
+        self.check(expected, None)
+        try:
+            operation()
+        except DriverDied:
+            assert self.subject.process.returncode in {-9, 137}
+            self.crashed = True
+        else:
+            raise AssertionError("driver did not terminate at named durable cut")
+
+    def check(self, expected, response):
+        status = self.subject.status(self.identity)
+        for field, value in expected.items():
+            if field == "frame":
+                actual = VECTORS[value] if value is not None else None
+                assert response == actual, (field, value, response)
+            elif field == "request_indexes":
+                assert mask_indexes(response) == value, (field, value, response)
+            elif field == "handed_off_includes":
+                assert {VECTORS[x] for x in value} <= response, (field, value)
+            elif field == "validated":
+                assert int(status.validated) == len(value), (field, value, status)
+                if status.phase in {"RECEIVING", "REPAIR"}:
+                    assert sorted(set(range(status.count)) - set(self.subject.missing(self.identity))) == value
+            elif field == "destination":
+                assert bool(status and status.phase != "FAILED") == value, (field, value, status)
+                if not value:
+                    assert_empty_output(self.subject, self.identity)
+            elif field == "recognized":
+                assert (status is not None) == value
+            elif field == "offer":
+                assert self.live_handle == value, (field, value, self.live_handle)
+            elif field == "notifications":
+                assert self.notified == value
+            elif field == "manifest":
+                # The trace established the exact frame at the peer handshake
+                # and checks that limits and phase still refer to that shape.
+                assert self.current_manifest == value
+                assert status.budget == SHAPES[value]["B"]
+            elif field == "missing":
+                assert self.subject.missing(self.identity) == value, (field, value, status)
+            elif field == "pending":
+                # Assert the bitmap on input and check actual DATA handoffs
+                # in the following fairness actions. The queue is private.
+                assert getattr(self, "last_request", None) == value
+            elif field == "reason":
+                diagnostic = {"OFFER_CONFLICT": "MANIFEST_CONFLICT"}.get(response, response)
+                assert value == diagnostic or (status and value == status.reason), (
+                    field, value, response, status
+                )
+            elif field == "phase":
+                assert status.phase == value, (field, value, status)
+            elif field == "verified":
+                assert status.verified == value
+                if value:
+                    self.subject.verify_output(self.identity, SOURCE[self.current_manifest or "manifest"])
+            elif field == "release_eligible":
+                assert status.release == value
+            elif field == "source_available":
+                assert (not self.terminal_source) == value
+            elif field == "paused":
+                assert status.paused == ("-" if value is None else value.upper()), status
+            elif field == "B":
+                assert status.budget == value
+            elif field == "completed_recovery_passes":
+                reply, parts = self.subject.request("PASSES", CONTEXT, self.identity)
+                if reply == "OK":
+                    assert parts == (str(value),)
+                elif value == 0:
+                    assert self.recovery_output is None
+                else:
+                    self.case.event("unobservable", field=field, expected=value)
+            else:
+                raise AssertionError(field)
+
+
+def fixtures(new_case):
+    for side in range(2):
+        for group in ("transfer-scenarios", "recovery-scenarios"):
+            for scenario in load(group)["scenarios"]:
+                with new_case(f"fixture-{side}-{scenario['name']}") as case:
+                    trace = FixtureTrace(case, side)
+                    for step in scenario["steps"]:
+                        trace.run(step)
+
+
+def additional(new_case):
+    for side in range(2):
+        with new_case(f"control-{side}") as case:
+            sender, receiver = case.endpoints[side], case.endpoints[1 - side]
+            identity = send_fixture(sender, "manifest")
+            offer = sender.pull()
+            assert offer == VECTORS["manifest"]
+            assert sender.pull() is None
+            receiver.receive(VECTORS["data_0"])
+            assert receiver.status(identity) is None
+            assert_empty_output(receiver, identity)
+            receiver.call("LIMITS", 170, 1024 * 1024)
+            assert receiver.receive(offer)[0] == "-"
+            receiver.call("LIMITS", 192, 1024 * 1024)
+            accept_wire(receiver, offer, identity)
+            before = receiver.status(identity)
+            for name in ("bad_crc", "early_ack", "bad_tail", "bad_chunk_crc", "out_of_range_index"):
+                assert receiver.receive(BAD[name])[0] == "-"
+                assert receiver.status(identity) == before
+                assert receiver.pull() is None
+            receiver.retry(identity, "0,2")
+            request = receiver.pull()
+            assert mask_indexes(request) == [0, 2]
+            sender.receive(request)
+            for wanted in (0, 2):
+                frame = sender.pull()
+                assert frame[5] == DATA and int.from_bytes(frame[28:32], "big") == wanted
+                receiver.receive(frame)
+            assert sender.pull() is None
+            assert receiver.missing(identity) == [1]
+            assert_empty_output(receiver, identity)
+            receiver.receive(VECTORS["same_object_other_budget"])
+            assert receiver.status(identity).phase == "FAILED"
+            assert receiver.status(identity).reason == "MANIFEST_CONFLICT"
+            sender.call("CANCEL", CONTEXT, identity)
+            assert sender.status(identity).phase == "ABANDONED"
+            assert sender.pull() is None
+        with new_case(f"terminal-{side}") as case:
+            a, b = case.endpoints[side], case.endpoints[1 - side]
+            t = Transfer(identifier(57), side, b"", 1, 112)
+            a.put(t.name, t.data)
+            a.send(t.identifier, t.name, t.chunk, t.budget)
+            a.drain()
+            m = a.pull()
+            accept_wire(b, m, t.identifier)
+            b.drain()
+            assert b.pull()[5] == COMPLETE
+            b.call("EXPIRE", CONTEXT, t.identifier)
+            assert b.status(t.identifier).phase == "VERIFIED_UNCONFIRMED_EXPIRED"
+            b.restart()
+            b.receive(m)
+            c = b.pull()
+            assert c[5] == COMPLETE
+            a.receive(c)
+            assert a.status(t.identifier).phase == "SENT_COMPLETE"
+            assert a.pull()[5] == ACK
+            a.restart()
+            a.receive(c)
+            b.receive(a.pull())
+            assert b.status(t.identifier).phase == "CONFIRMED"
+            b.verify_output(t.identifier, t.data)
+            b.call("PURGE", CONTEXT, t.identifier)
+            assert b.status(t.identifier) is None
+            assert b.receive(m)[0] != "-"
+
+
+def rss(endpoint):
+    path = Path(f"/proc/{endpoint.process.pid}/status")
+    for row in path.read_text().splitlines():
+        if row.startswith("VmHWM:"):
+            return int(row.split()[1])
+    raise RuntimeError("VmHWM unavailable")
+
+
+def benchmark(new_case):
+    """Matched native durability conditions, with bounded in-process relaying."""
+    for size in (1024 * 1024, 16 * 1024 * 1024):
+        data = (bytes(range(256)) * ((size + 255) // 256))[:size]
+        expected_digest = sha256(data).digest()
+        for direction in range(2):
+            with new_case(f"benchmark-{size}-{direction}") as case:
+                sender, receiver = case.endpoints[direction], case.endpoints[1 - direction]
+                transfer = Transfer(identifier(size), direction, data, 65500, 65536)
+                key = transfer.identifier
+                sender.put(transfer.name, transfer.data)
+                initial = [rss(p) for p in case.endpoints]
+                total = start = monotonic()
+                sender.send(key, transfer.name, transfer.chunk, transfer.budget)
+                sender.drain()
+                preparation = monotonic() - start
+                start = monotonic()
+                accept_wire(receiver, sender.pull(), key)
+                receiver.retry(key)
+                sender.receive(receiver.pull())
+                frames = 0
+                while (frame := sender.pull()) is not None:
+                    assert frame[5] == DATA
+                    receiver.receive(frame)
+                    frames += 1
+                delivery = monotonic() - start
+                assert frames == (size + transfer.chunk - 1) // transfer.chunk
+                start = monotonic()
+                receiver.drain()
+                sender.receive(receiver.pull())
+                receiver.receive(sender.pull())
+                finalization = monotonic() - start
+                elapsed = monotonic() - total
+                assert sender.status(key).phase == "SENT_COMPLETE"
+                assert receiver.status(key).phase == "CONFIRMED"
+                receiver.check_output_file(key, data, size, expected_digest)
+                peaks = [rss(p) for p in case.endpoints]
+                print(json.dumps({
+                    "source": direction, "bytes": size, "chunk": transfer.chunk,
+                    "budget": transfer.budget, "seconds": elapsed, "data_frames": frames,
+                    "prepare_s": preparation, "delivery_s": delivery,
+                    "verify_and_confirm_s": finalization,
+                    "mib_per_second": size / 1024**2 / elapsed,
+                    "initial_kib": initial, "peak_kib": peaks
+                }), flush=True)
