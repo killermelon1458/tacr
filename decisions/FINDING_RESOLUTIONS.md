@@ -94,3 +94,26 @@ The reviewed specification and fixtures remain the approved baseline.
 | D2R-12 · Informational | Storage §§1, 4. Adapters that cannot distinguish process termination from possible storage damage may require O(L) readback on each restart. | Preserve the durability and correctness rules. Measure readback cost and consider faster restore only where the adapter can establish that relevant bytes remain trustworthy under its documented failure model. |
 | D2R-13 · Informational | Core §3. The relation between random 128-bit IDs and sender-wide collision prevention needs clarification. | Distinguish probabilistic uniqueness, allocation collision detection against retained IDs and the scope of non-reuse. Assess an implementable policy across contexts, restart and purge. |
 | D2R-14 · Informational | Lifecycle §2 and Capacity receiver limits. Local reporting order is unspecified when a different pending MANIFEST also fails the applicable budget limit. | Clarify deterministic local validation and reporting order. Preserve wire behavior. Add a directed qualification case if a rule is approved. |
+
+## M6 implementation observations
+
+M6 continues to use reviewed normative revision
+`0afdc1ff9bf2928e71a0708ace9517a31080f35f`. This triage records behaviors
+and follow-up work. It does not change normative requirements or fixtures.
+The independent implementation baselines are Python `c317bd2` and Kotlin
+`7e27563`.
+
+| ID | Classification and severity | M6 disposition and evidence |
+| --- | --- | --- |
+| D2R-11 | Specification clarification · Low | Open. Both engines drop input during active restore revalidation and rely on application retry. Distinguish active revalidation from resource pause when clarifying this language (see K-02). Retain the restart and retransmission regressions. |
+| D2R-12 | Performance concern · Informational | Open. Measure readback independently of wire throughput. A better adapter guarantee or a documented clean checkpoint can avoid some reads. Preserve conservative readback for uncertain ranges. |
+| D2R-13 | Specification clarification · Informational | Open. Both implementations check all live and retained locally originated IDs across contexts. Random freshness after purge remains probabilistic. Preserve concurrency, restart, and collision tests. |
+| D2R-14 | Local diagnostic ordering · Informational | Open. The two engines can use different diagnostic names for a valid pending-offer conflict. Both preserve the original exact offer and send no conflict response. The admission-race fixture covers the observable behavior. |
+| K-01 | Local policy and possible specification clarification · Low | Open, nonblocking. Admission and restore define a cap check. Kotlin also pauses when a running receiver's configured cap drops below B. A future clarification could specify an observable pause on live policy reduction. Existing runtimes keep immutable geometry. |
+| K-02 | Specification clarification related to D2R-11 · Low | Open, nonblocking. Kotlin handles valid known-key MANIFESTs while paused for resources and drops other messages. Python can defer MANIFEST processing when a restored transfer awaits revalidation. Consider explicit requirements for each kind of unavailability. No frame format change is implicated. |
+| K-03 | JVM platform limit and optional fixture documentation · Informational | Open, nonblocking. A fixture cap at the wire maximum exceeds native JVM array capacity. A constrained byte-array cap above every frame in those fixtures preserves results. Keep wire arithmetic and actual native input limits separate. |
+| M6-K-IMPL-01 | Kotlin file-adapter defect · Moderate | File store reads can allocate from an oversized checkpoint or session marker before record validation. Reported to the Kotlin maintainer for bounded reads and a constrained-heap restore regression. No normative correction required. |
+
+K-01 through K-03 originated in Claude's Kotlin independent qualification
+issue submission for `7e27563`. M6-K-IMPL-01 originated in Codex's
+adversarial Kotlin review during interoperability work.
