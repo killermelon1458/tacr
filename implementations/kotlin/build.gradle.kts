@@ -7,7 +7,7 @@ plugins {
 
 // Library version (not the TACR V1 wire version, which is fixed by the specification).
 group = "tacr"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 
 repositories {
     mavenCentral()
@@ -32,6 +32,13 @@ tasks.withType<AbstractArchiveTask>().configureEach {
     isReproducibleFileOrder = true
 }
 
+// Ship the project license in the library and sources jars.
+listOf("jar", "sourcesJar").forEach { name ->
+    tasks.named<Jar>(name) {
+        from(layout.projectDirectory.file("LICENSE")) { into("META-INF") }
+    }
+}
+
 // Library publication only (the interop driver jar is never published).
 // ./gradlew publish  ->  Maven layout under build/repo (local file repository; nothing is uploaded).
 publishing {
@@ -41,7 +48,14 @@ publishing {
             from(components["java"])
             pom {
                 name.set("TACR V1 for Kotlin/JVM")
-                description.set("Transport-Agnostic Chunking and Reconstruction, V1 (development draft; spec 0afdc1f)")
+                description.set("Transport-Agnostic Chunking and Reconstruction, V1 Draft 2 wire protocol (development prerelease; specification not frozen)")
+                licenses {
+                    license {
+                        name.set("Apache-2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                        distribution.set("repo")
+                    }
+                }
             }
         }
     }

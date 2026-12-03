@@ -1,17 +1,20 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "tacr"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Native Python implementation of TACR V1 (Draft 2 wire protocol; specification not frozen)"
 requires-python = ">=3.11,<4"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = []
 keywords = ["tacr", "chunking", "reconstruction", "transfer", "crc32c", "sha256"]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Operating System :: POSIX :: Linux",

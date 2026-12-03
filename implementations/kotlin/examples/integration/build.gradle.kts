@@ -11,7 +11,7 @@ repositories {
 }
 
 dependencies {
-    implementation("tacr:tacr-kotlin:0.1.0-alpha.1")
+    implementation("tacr:tacr-kotlin:0.1.0-alpha.2")
 }
 
 kotlin { jvmToolchain(21) }
