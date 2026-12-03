@@ -3,10 +3,15 @@
 Transport-Agnostic Chunking and Reconstruction defines a receiver-driven protocol
 for reconstructing binary objects over application-provided communication.
 
-- [Current specification package](spec/v1/README.md)
+- [Application integration guide](docs/INTEGRATION.md)
+- [Release-readiness report, 0.1.0-alpha.1](docs/RELEASE_0.1.0-alpha.1.md)
+- [Current specification package](spec/v1/README.md) (V1 Draft 2, not frozen)
+- [Python implementation](implementations/python/README.md) and
+  [Kotlin/JVM implementation](implementations/kotlin/README.md)
+- [Cross-language interoperability qualification](implementations/interop/QUALIFICATION.md)
+- [Implementations overview and history](implementations/README.md)
 - [Independent audit and review evidence](audits/README.md)
-- [Design decisions](decisions/)
-- [Implementation baseline and preparation](implementations/README.md)
+- [Design decisions and finding register](decisions/)
 
 Draft 1 is preserved at commit `798a369fd203060de32c22303a936020a930b6ca`.
 

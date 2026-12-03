@@ -1,33 +1,40 @@
-# TACR V1 independent implementation preparation
+# TACR V1 implementations
 
-**Status.** Claude's [focused D2-REVIEW-02 verdict](../audits/claude-draft2/reviews/D2-REVIEW-02_0afdc1f.md)
-found Draft 2 ready for independent implementation. The specification is
-unfrozen. Production readiness and interoperability qualification require
-implementation evidence. Both assignments are prepared and await separate
-owner initiation.
+**Status (2026-12-03).** Two independently developed native implementations
+of TACR V1 Draft 2 are consolidated here. Each passed its own M5
+qualification independently and both passed M6 cross-language
+interoperability qualification. They are released locally as development
+prereleases for experimental application integration. The specification is
+**not frozen**.
 
-## Baseline and assignments
+| Implementation | Directory | Build | Library version | Independent M5 baseline |
+| --- | --- | --- | --- | --- |
+| Python (CPython 3.11+, no dependencies) | [python](python/README.md) | setuptools wheel / sdist | `0.1.0a1` | `c317bd2` (originally Codex) |
+| Kotlin/JVM (Java 8 bytecode, kotlin-stdlib only) | [kotlin](kotlin/README.md) | Gradle, local Maven repo | `0.1.0-alpha.1` | `7e27563`, tag `kotlin-v1-m5-independent-baseline` (Claude) |
+| Cross-language harness and M6 evidence | [interop](interop/README.md) | Python scripts driving both | — | — |
 
-The initial approved specification revision is
-`0afdc1ff9bf2928e71a0708ace9517a31080f35f`. The full [specification tree](../spec/v1/README.md),
-including [fixtures](../spec/v1/test-vectors/README.md) and
-[qualification requirements](../spec/v1/TEST_REQUIREMENTS.md), comes directly
-from that commit. The local annotated tag `v1-draft2-implementation-baseline`
-points to the administrative closeout commit that both branches start from.
-Use `git rev-parse 'v1-draft2-implementation-baseline^{commit}'` to resolve
-that commit. The canonical checkout is on `spec/v1-draft2`.
+Application developers should start with the
+[integration guide](../docs/INTEGRATION.md). The
+[release-readiness report](../docs/RELEASE_0.1.0-alpha.1.md) records exact
+commits, artifact hashes and qualification results.
 
-| Assignment | Agent | Branch | Worktree |
-| --- | --- | --- | --- |
-| Python | Codex | `impl/python-v1` | `~/git-worktrees/tacr-python/` |
-| Kotlin | Claude | `impl/kotlin-v1` | `~/git-worktrees/tacr-kotlin/` |
+Development history. The two implementations were written on separate
+branches (`impl/python-v1`, `impl/kotlin-v1`) without inspecting each other
+until the owner lifted independence after M5. Commits after the baselines
+above are collaborative M6 corrections and review fixes; they are listed in
+the qualification reports. Both branches were merged into `main` with their
+full histories. Each implementation keeps its own build, dependencies and
+public API; there is no shared native code.
 
-The [finding register](../decisions/FINDING_RESOLUTIONS.md#claude-draft-2-review-d2-review-02)
-tracks the four nonblocking observations D2R-11 through D2R-14. Their proposed
-directions require approval through specification change control before they
-become part of the baseline.
+## Development rules that still apply
 
-## Independent design
+Interoperability is defined by the [specification](../spec/v1/README.md)
+and its fixtures, never by either implementation. Report specification
+issues through change control (below) rather than working around them in
+one language. Keep a regression in both implementations for any
+interoperability-relevant correction and rerun the interop harness.
+
+## Historical: independent design rules (M1–M5)
 
 Each agent works in its assigned worktree and implements the approved
 specification in its own language. Git worktrees share objects and refs.
@@ -80,7 +87,7 @@ decisions that leave interoperability intact remain delegated.
 | M3 — Transfer engine | Sender and receiver lifecycles, explicit manifest admission, receiver bitmap requests, fair outgoing scheduling, selective retransmission, duplicate and out-of-order handling, verified completion and ACK, and application-controlled retry and expiration. |
 | M4 — Persistence and exceptional recovery | Durable adapters, consistent checkpoints and restart revalidation, source immutability, exceptional SHA-256 recovery including deliberate CRC-32C collisions, terminal retention, and restart-safe cleanup. |
 | M5 — Independent qualification | Applicable normative fixtures and lifecycle scenarios, deterministic fault injection, resource limits, process termination and restart, storage consistency, an independent implementation self-audit, and documented limits and evidence. |
-| M6 — Cross-language interoperability | Pending separate owner authorization after both independent M5 qualifications. Exercise Python sender to Kotlin receiver and the reverse, bidirectional and concurrent transfers, cross-language faults, exceptional and restart recovery, resource and performance qualification, and resolution of implementation-discovered specification defects. |
+| M6 — Cross-language interoperability | Complete 2026-12-03 ([report](interop/QUALIFICATION.md)). Exercise Python sender to Kotlin receiver and the reverse, bidirectional and concurrent transfers, cross-language faults, exceptional and restart recovery, resource and performance qualification, and resolution of implementation-discovered specification defects. |
 
 Before freeze, meet the specification's [qualification gate](../spec/v1/TEST_REQUIREMENTS.md#9-freeze-criteria),
 including reviewed normative text and fixtures, passing directed and randomized
