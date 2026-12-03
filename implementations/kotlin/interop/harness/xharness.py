@@ -61,6 +61,16 @@ class Transfer:
         self.collide_at = collide_at  # (chunk index, offset in chunk) or None
         self.collided = False
         self.collided_tick = None
+        self.collision_frame = None
+        self.collision_accepted = False  # receiver IN reported no diagnostic for the collided frame
+
+
+TRACE = os.environ.get("XH_TRACE") == "1"
+
+
+def trace(*a):
+    if TRACE:
+        print("TRACE", *a, file=sys.stderr, flush=True)
 
 
 class Trial:
@@ -110,6 +120,8 @@ class Trial:
                 frame = mutated
                 t.collided = True
                 t.collided_tick = tick
+                t.collision_frame = mutated
+                trace(f"tick {tick} collision emitted tid={t.tid[:8]} idx={t.collide_at[0]} to side {1 - side} ({self.eps[1 - side].name})")
                 collided = True
                 self.stats["collisions"] += 1
         due = tick + 1
@@ -131,6 +143,7 @@ class Trial:
     # ---------------------------------------------------------------- endpoint ops (crash-tolerant)
     def restart(self, side):
         self.restarts[side].append(self.tick)
+        trace(f"tick {self.tick} restart {self.eps[side].name}")
         ep = self.eps[side]
         if ep.alive():
             ep.kill()
@@ -217,6 +230,11 @@ class Trial:
             r.shuffle(due)
             for _, side, ctx, frame in due:
                 resp = self.safe(side, "IN", ctx, __import__("base64").b64encode(frame).decode())
+                for t in self.transfers:
+                    if t.collision_frame is not None and frame == t.collision_frame:
+                        if resp == ["OK", "-", "-"]:
+                            t.collision_accepted = True
+                        trace(f"tick {tick} collided frame delivered to {self.eps[side].name}: IN -> {resp}")
                 if resp and resp[0] == "OK" and resp[1] != "-":
                     tid = frame[8:24].hex()
                     t = next((x for x in self.transfers if x.tid == tid), None)
@@ -284,13 +302,17 @@ class Trial:
                 self.stats["recovery_passes"] += passes
                 rx_restarted = any(x >= t.collided_tick for x in self.restarts[t.receiver])
                 tx_restarted = any(x >= t.collided_tick for x in self.restarts[t.sender])
-                if not tx_restarted and not rx_restarted:
-                    # Delivered intact to a live receiver that lacked the chunk, or already
-                    # held it validated. Count which, so the evidence is not overstated.
-                    if passes >= 1:
-                        self.stats["collision_recovered"] = self.stats.get("collision_recovered", 0) + 1
-                    else:
-                        self.stats["collision_no_pass"] = self.stats.get("collision_no_pass", 0) + 1
+                if not t.collision_accepted:
+                    # Dropped by the receiver (for example UNAVAILABLE / phase during restore,
+                    # D2R-11); an honest retransmission completed the chunk instead.
+                    self.stats["collision_dropped"] = self.stats.get("collision_dropped", 0) + 1
+                elif not tx_restarted and not rx_restarted:
+                    # Same-CRC wrong bytes were accepted by a live receiver: completion with
+                    # byte-exact output required SHA-256 recovery.
+                    assert passes >= 1, f"seed {self.seed}: accepted collision without a recovery pass"
+                    self.stats["collision_recovered"] = self.stats.get("collision_recovered", 0) + 1
+                else:
+                    self.stats["collision_restarted"] = self.stats.get("collision_restarted", 0) + 1
         return tick
 
 
