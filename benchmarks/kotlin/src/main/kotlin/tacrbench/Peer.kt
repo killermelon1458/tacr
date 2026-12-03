@@ -24,7 +24,12 @@ import kotlin.concurrent.withLock
 class Link(private val ch: SocketChannel, private val maxFrame: Long) {
     private val lock = ReentrantLock()
     private val ready = lock.newCondition()
+    private val drained = lock.newCondition()
     private val q = ArrayDeque<ByteArray>()
+    // Bounded receive queue: when the consumer falls behind, stop reading so socket flow control pushes back on
+    // the peer instead of buffering an unbounded backlog in this process.
+    private var qBytes = 0L
+    private val qCap = maxOf(8L shl 20, 4 * maxFrame)
     @Volatile var eof = false
     @Volatile var error: String? = null
     @Volatile var rxBytes = 0L
@@ -38,6 +43,7 @@ class Link(private val ch: SocketChannel, private val maxFrame: Long) {
         var buf = ByteBuffer.allocate(1 shl 22)
         try {
             while (true) {
+                lock.withLock { while (qBytes >= qCap) drained.await(500, TimeUnit.MILLISECONDS) }
                 val n = ch.read(buf)
                 if (n < 0) break
                 rxBytes += n
@@ -59,7 +65,7 @@ class Link(private val ch: SocketChannel, private val maxFrame: Long) {
                     batch.add(f)
                 }
                 buf.compact()
-                if (batch.isNotEmpty()) lock.withLock { q.addAll(batch); ready.signal() }
+                if (batch.isNotEmpty()) lock.withLock { q.addAll(batch); qBytes += batch.sumOf { it.size.toLong() }; ready.signal() }
             }
         } catch (e: Exception) {
             error = e.toString()
@@ -69,7 +75,7 @@ class Link(private val ch: SocketChannel, private val maxFrame: Long) {
 
     fun take(timeoutMs: Long): List<ByteArray> = lock.withLock {
         if (q.isEmpty() && !eof && timeoutMs > 0) ready.await(timeoutMs, TimeUnit.MILLISECONDS)
-        if (q.isEmpty()) emptyList() else ArrayList(q).also { q.clear() }
+        if (q.isEmpty()) emptyList() else ArrayList(q).also { q.clear(); qBytes = 0; drained.signalAll() }
     }
 
     fun pushFront(items: List<ByteArray>) = lock.withLock { for (i in items.indices.reversed()) q.addFirst(items[i]) }
@@ -250,7 +256,7 @@ object Peer {
             "retries" to retries, "terminal" to s.phase().name, "expected_sha256" to s.expected,
             "cpu" to mapOf("prepare_user" to cpu1[0] - cpu0[0], "prepare_sys" to cpu1[1] - cpu0[1],
                 "transfer_user" to cpu2[0] - cpu1[0], "transfer_sys" to cpu2[1] - cpu1[1]),
-            "peak_rss_kib" to Proc.hwmKiB(), "heap_peak_mib" to Proc.heapPeakMiB(),
+            "peak_rss_kib" to Proc.hwmKiB(), "heap_peak_mib" to Proc.heapPeakMiB(), "heap_after_gc_peak_mib" to Proc.heapAfterGcPeakMiB(),
             "gc_count" to gc1.first - gc0.first, "gc_ms" to gc1.second - gc0.second)
     }
 
@@ -289,7 +295,7 @@ object Peer {
             "offer_to_verified" to secs(r.offeredAt, r.verifiedAt), "verified_to_confirmed" to secs(r.verifiedAt, r.confirmedAt),
             "offer_to_confirmed" to secs(r.offeredAt, r.confirmedAt), "retries" to retries, "terminal" to r.phase().name, "sha256" to sha,
             "cpu" to mapOf("transfer_user" to cpu1[0] - cpu0!![0], "transfer_sys" to cpu1[1] - cpu0[1]),
-            "peak_rss_kib" to Proc.hwmKiB(), "heap_peak_mib" to Proc.heapPeakMiB(),
+            "peak_rss_kib" to Proc.hwmKiB(), "heap_peak_mib" to Proc.heapPeakMiB(), "heap_after_gc_peak_mib" to Proc.heapAfterGcPeakMiB(),
             "gc_count" to gc1.first - gc0.first, "gc_ms" to gc1.second - gc0.second)
     }
 

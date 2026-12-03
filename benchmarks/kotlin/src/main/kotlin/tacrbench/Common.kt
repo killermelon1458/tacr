@@ -76,7 +76,25 @@ object Proc {
     fun rssKiB(): Long? = status("VmRSS")
     fun resetHwm(): Boolean = runCatching { File("/proc/self/clear_refs").writeText("5"); true }.getOrDefault(false)
 
-    fun resetHeapPeaks() = ManagementFactory.getMemoryPoolMXBeans().forEach { it.resetPeakUsage() }
+    /** Largest heap occupancy observed right after any GC (live-set upper bound; excludes uncollected garbage). */
+    @Volatile private var liveMax = 0L
+    private val gcListener: Unit by lazy {
+        for (gc in ManagementFactory.getGarbageCollectorMXBeans()) {
+            (gc as? javax.management.NotificationEmitter)?.addNotificationListener({ n, _ ->
+                if (n.type == com.sun.management.GarbageCollectionNotificationInfo.GARBAGE_COLLECTION_NOTIFICATION) {
+                    val info = com.sun.management.GarbageCollectionNotificationInfo.from(n.userData as javax.management.openmbean.CompositeData)
+                    val used = info.gcInfo.memoryUsageAfterGc.values.sumOf { it.used }
+                    if (used > liveMax) liveMax = used
+                }
+            }, null, null)
+        }
+    }
+    fun heapAfterGcPeakMiB(): Double = liveMax / 1048576.0
+    fun resetHeapPeaks() {
+        gcListener
+        ManagementFactory.getMemoryPoolMXBeans().forEach { it.resetPeakUsage() }
+        liveMax = ManagementFactory.getMemoryMXBean().heapMemoryUsage.used
+    }
     fun heapPeakMiB(): Double = ManagementFactory.getMemoryPoolMXBeans()
         .filter { it.type == MemoryType.HEAP }.sumOf { it.peakUsage.used } / 1048576.0
     fun heapUsedMiB(): Double = ManagementFactory.getMemoryMXBean().heapMemoryUsage.used / 1048576.0

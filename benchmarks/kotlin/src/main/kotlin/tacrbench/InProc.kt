@@ -63,7 +63,7 @@ object InProc {
         }
         val tConf = rcv.confirmedAt
         val cpu1 = Proc.cpu(); val gc1 = Proc.gc()
-        val hwm = Proc.hwmKiB(); val heap = Proc.heapPeakMiB()
+        val hwm = Proc.hwmKiB(); val heap = Proc.heapPeakMiB(); val live = Proc.heapAfterGcPeakMiB()
         val sha = rcv.outputSha()
         val ok = sha == snd.expected
         val terminal = mapOf("receiver" to rcv.phase().name, "sender" to snd.phase().name)
@@ -80,7 +80,7 @@ object InProc {
                 "total" to secs(t0, tConf)),
             "cpu" to linkedMapOf("prepare_user" to cpuPrep[0] - cpu0[0], "prepare_sys" to cpuPrep[1] - cpu0[1],
                 "total_user" to cpu1[0] - cpu0[0], "total_sys" to cpu1[1] - cpu0[1]),
-            "mem" to linkedMapOf("rss_before_kib" to rss0, "peak_rss_kib" to hwm, "heap_peak_mib" to heap,
+            "mem" to linkedMapOf("rss_before_kib" to rss0, "peak_rss_kib" to hwm, "heap_peak_mib" to heap, "heap_after_gc_peak_mib" to live,
                 "gc_count" to gc1.first - gc0.first, "gc_ms" to gc1.second - gc0.second),
             "s2r" to s2r.map(), "r2s" to r2s.map(), "digest_ok" to ok, "sha256" to sha, "terminal" to terminal,
         )

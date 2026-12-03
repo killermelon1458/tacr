@@ -42,6 +42,10 @@ class Link:
         self.out = []
         self.out_len = 0
         self.flush_at = 1 << 18
+        # Bounded receive queue: when the consumer falls behind, the reader stops reading so that TCP / socket
+        # flow control pushes back on the peer, instead of buffering an unbounded backlog in this process.
+        self.qbytes = 0
+        self.qcap = max(8 << 20, 4 * max_frame)
         self.thread = threading.Thread(target=self._reader, daemon=True)
 
     def start(self):
@@ -54,6 +58,9 @@ class Link:
         sock = self.sock
         try:
             while True:
+                with self.cv:
+                    while self.qbytes >= self.qcap:
+                        self.cv.wait(0.5)
                 if end == len(buf):
                     if start:
                         buf[: end - start] = buf[start:end]
@@ -85,12 +92,13 @@ class Link:
                 if frames:
                     with self.cv:
                         self.q.extend(frames)
-                        self.cv.notify()
+                        self.qbytes += sum(len(f) for f in frames)
+                        self.cv.notify_all()
         except Exception as e:  # reported by the main loop
             self.error = repr(e)
         with self.cv:
             self.eof = True
-            self.cv.notify()
+            self.cv.notify_all()
 
     def take(self, timeout: float) -> list:
         with self.cv:
@@ -98,6 +106,8 @@ class Link:
                 self.cv.wait(timeout)
             items = list(self.q)
             self.q.clear()
+            self.qbytes = 0  # pushed-back barrier records are small and not counted
+            self.cv.notify_all()
             return items
 
     def wait(self, timeout: float) -> None:

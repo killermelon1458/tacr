@@ -37,7 +37,7 @@ def limits_for(storage: str, length: int, chunk: int, budget: int) -> tuple[Limi
     n = common.chunk_count(length, chunk)
     want = dict(frame=max(budget, 65536), chunk=max(chunk, 65500), object=max(length, 1),
                 chunks=max(n, 2046), storage=max(4 * length + (1 << 20), 128 << 20),
-                metadata=max(96 * n + (4 << 20), 16 << 20))
+                metadata=max(4 * budget + 96 * n + (4 << 20), 16 << 20))  # engine reserves 4*B + bitmaps per transfer
     if storage == "durable":
         caps = dict(frame=SQLiteStore.max_frame, object=SQLiteStore.max_object,
                     storage=SQLiteStore.max_storage, metadata=SQLiteStore.max_metadata)

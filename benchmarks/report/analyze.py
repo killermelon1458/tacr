@@ -26,6 +26,7 @@ COL = {"kotlin->kotlin": "#257de0", "python->python": "#f47230", "python->kotlin
        "aux1": "#ee7fac", "aux2": "#008a17", "aux3": "#6a4ce2"}
 MARK = {"kotlin->kotlin": "o", "python->python": "s", "python->kotlin": "^", "kotlin->python": "v"}
 DASH = {"kotlin->kotlin": "-", "python->python": "--", "python->kotlin": "-.", "kotlin->python": ":"}
+SHORT = {"kotlin->kotlin": "Kt→Kt", "python->python": "Py→Py", "python->kotlin": "Py→Kt", "kotlin->python": "Kt→Py"}
 INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
 
 
@@ -184,7 +185,7 @@ def chunk_label(c):
     return f"{c // KiB} KiB" if c >= KiB else f"{c} B"
 
 
-def line_chart(plt, path, title, series, xlabel, ylabel, logy=True, note=None, xticks=None):
+def line_chart(plt, path, title, series, xlabel, ylabel, logy=True, note=None, xticks=None, legend_loc="upper left"):
     fig, ax = plt.subplots(figsize=(8.4, 4.6))
     for name, pts in series.items():
         pts = sorted(p for p in pts if p[1] is not None)
@@ -192,7 +193,9 @@ def line_chart(plt, path, title, series, xlabel, ylabel, logy=True, note=None, x
             continue
         xs, ys = zip(*[(p[0], p[1]) for p in pts])
         base = name.split(" ")[0]
-        ax.plot(xs, ys, DASH.get(base, "-"), marker=MARK.get(base, "o"), color=COL.get(base, COL.get(name, INK2)),
+        dash = "--" if " durable" in name else ("-" if " memory" in name else DASH.get(base, "-"))
+        marker = "^" if "L=16MiB" in name else ("D" if "L=4MiB" in name and "B=4MiB" in name else MARK.get(base, "o"))
+        ax.plot(xs, ys, dash, marker=marker, color=COL.get(base, COL.get(name, INK2)),
                 label=name, markeredgecolor="white", markeredgewidth=1)
         lo = [p[2] for p in pts if len(p) > 2]
         hi = [p[3] for p in pts if len(p) > 3]
@@ -205,6 +208,8 @@ def line_chart(plt, path, title, series, xlabel, ylabel, logy=True, note=None, x
     if xticks:
         arqs = [x for x in xticks if x in (183893, 196007)]
         xticks = [x for x in xticks if x not in (183893, 196007)]
+        if MiB in xticks:
+            xticks = [x for x in xticks if not (MiB - 64 <= x < MiB)]
         ax.set_xticks(xticks)
         ax.set_xticklabels([chunk_label(x) for x in xticks], fontsize=7.5)
         if arqs:
@@ -214,7 +219,7 @@ def line_chart(plt, path, title, series, xlabel, ylabel, logy=True, note=None, x
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
     ax.set_title(title, loc="left", color=INK, fontsize=11)
-    ax.legend(loc="upper left", fontsize=8.5)
+    ax.legend(loc=legend_loc, fontsize=8.5)
     if note:
         fig.text(0.01, -0.02, note, fontsize=7.5, color=INK2, ha="left", va="top", wrap=True)
     fig.savefig(path)
@@ -283,9 +288,9 @@ def figures(groups):
     if ser:
         p = os.path.join(FIG, "fig2_memory_vs_durable.png")
         line_chart(plt, p, "Memory-only vs durable SSD storage (smallest valid B per point, in-process)", ser,
-                   "chunk size C (bytes, log2)", "goodput (MiB/s, log)", xticks=chunks,
+                   "chunk size C (bytes, log2)", "goodput (MiB/s, log)", xticks=chunks, legend_loc="lower right",
                    note="Durable: Python SQLiteStore (synchronous=EXTRA) and Kotlin FileStateStore+DirectoryStorage on the "
-                        "obtuse SATA SSD (ext4). Solid/dashed styles follow the language pairing; labels name storage.")
+                        "obtuse SATA SSD (ext4). Colour = implementation, solid = memory, dashed = durable, triangle = 16 MiB object.")
         made.append(p)
 
     # 3. protocol overhead vs chunk size
@@ -306,7 +311,7 @@ def figures(groups):
                     marker=None if name.startswith("36") else "o", color=c, label=name, markeredgecolor="white")
             ax.annotate(name, pts[-1], xytext=(6, 0), textcoords="offset points", fontsize=8.5, va="center")
         ax.set_xscale("log", base=2); ax.set_yscale("log")
-        tk = [c for c in chunks if c not in (183893, 196007)]
+        tk = [c for c in chunks if c not in (183893, 196007) and not (MiB - 64 <= c < MiB and MiB in chunks)]
         ax.set_xticks(tk); ax.set_xticklabels([chunk_label(x) for x in tk], fontsize=7.5)
         ax.set_xlabel("chunk size C (bytes, log2)"); ax.set_ylabel("encoded bytes beyond payload, % of L (log)")
         ax.set_title("Protocol overhead vs chunk size (both directions, smallest valid B)", loc="left", fontsize=11)
@@ -322,7 +327,7 @@ def figures(groups):
     for tr in ("unix", "tcp"):
         for pr in ("kotlin->kotlin", "python->python", "python->kotlin", "kotlin->python"):
             for g in pick(groups, suite="cross_local", pair=pr, transport=tr, storage="memory", L=16 * MiB, C=64 * KiB):
-                rows.append((f"{pr}\n{tr}", g["goodput_med"], (g["goodput_min"], g["goodput_max"]), COL[pr]))
+                rows.append((f"{SHORT[pr]}\n{tr}", g["goodput_med"], (g["goodput_min"], g["goodput_max"]), COL[pr]))
     if rows:
         p = os.path.join(FIG, "fig4_cross_language_local.png")
         bar_chart(plt, p, "Language pairings, two processes on one host (L=16 MiB, C=64 KiB, memory)", [r[0] for r in rows],
@@ -408,20 +413,38 @@ def figures(groups):
         fig.savefig(p); plt.close(fig)
         made.append(p)
 
-    # 8. large objects: memory vs durable warm/cold (Kotlin)
-    rows = []
+    # 8. large objects: memory vs durable warm/cold (Kotlin), grouped bars
+    groups8, vals = [], {("memory", "warm"): [], ("durable", "warm"): [], ("durable", "cold"): []}
     for L in (100 * MiB, GiB):
         for C in (64 * KiB, 183893, 256 * KiB, MiB):
-            for st_, cache, col in (("memory", "warm", COL["kotlin->kotlin"]), ("durable", "warm", COL["aux3"]), ("durable", "cold", COL["aux1"])):
-                g = pick(groups, suite="large", pair="kotlin->kotlin", L=L, C=C, storage=st_, cache=cache)
-                if g:
-                    rows.append((f"{L // MiB}MiB {chunk_label(C).replace(chr(10), ' ')}\n{st_}/{cache}", g[0]["goodput_med"],
-                                 (g[0]["goodput_min"], g[0]["goodput_max"]), col))
-    if rows:
+            row = {k: pick(groups, suite="large", pair="kotlin->kotlin", L=L, C=C, storage=k[0], cache=k[1]) for k in vals}
+            if all(row.values()):
+                groups8.append(f"{'1 GiB' if L == GiB else '100 MiB'}\nC={chunk_label(C).replace(chr(10), ' ').replace('ARQS-PT ', '')}")
+                for k in vals:
+                    vals[k].append(row[k][0])
+    if groups8:
+        import numpy as np
         p = os.path.join(FIG, "fig8_large_objects_storage.png")
-        bar_chart(plt, p, "Sustained Kotlin in-process goodput, memory vs durable (warm/cold source cache)", [r[0] for r in rows],
-                  [r[1] for r in rows], "goodput (MiB/s)", colors=[r[3] for r in rows], errs=[r[2] for r in rows], rotate=60,
-                  note="Smallest valid B per (L, C). Durable = FileStateStore + DirectoryStorage with per-chunk fsync barriers on the obtuse SATA SSD.")
+        fig, ax = plt.subplots(figsize=(11, 4.8))
+        x = np.arange(len(groups8)); w = 0.27
+        for off, (k, col) in zip((-w, 0, w), ((("memory", "warm"), COL["kotlin->kotlin"]), (("durable", "warm"), COL["aux3"]),
+                                              (("durable", "cold"), COL["aux1"]))):
+            ys = [g["goodput_med"] for g in vals[k]]
+            ax.bar(x + off, ys, w, color=col, edgecolor="white", linewidth=2, label=f"{k[0]}, {k[1]} source cache")
+            ax.errorbar(x + off, ys, yerr=[[y - g["goodput_min"] for y, g in zip(ys, vals[k])],
+                                           [g["goodput_max"] - y for y, g in zip(ys, vals[k])]],
+                        fmt="none", ecolor=INK2, elinewidth=1, capsize=2)
+            for xi, y in zip(x + off, ys):
+                ax.annotate(f"{y:.3g}", (xi, y), xytext=(0, 3), textcoords="offset points", ha="center", fontsize=7.5)
+        ax.set_yscale("log"); ax.set_ylim(top=max(g["goodput_max"] for v in vals.values() for g in v) * 4)
+        ax.set_xticks(x); ax.set_xticklabels(groups8, fontsize=8.5)
+        ax.set_ylabel("goodput (MiB/s, log)"); ax.grid(axis="x", visible=False)
+        ax.set_title("Sustained Kotlin in-process goodput: memory vs durable, warm vs cold source", loc="left", fontsize=11)
+        ax.legend(fontsize=8.5, loc="upper left", ncol=3)
+        fig.text(0.01, -0.04, "Smallest valid B per (L, C); for 1 GiB at C=183893 that is B=186912, above the ARQS limit (B=183929). "
+                 "Durable = FileStateStore + DirectoryStorage on the obtuse SATA SSD. Median of 3; bars = min..max.",
+                 fontsize=7.5, color=INK2, ha="left", va="top")
+        fig.savefig(p); plt.close(fig)
         made.append(p)
     return made
 
