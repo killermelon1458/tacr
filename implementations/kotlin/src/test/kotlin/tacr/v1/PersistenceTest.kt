@@ -440,4 +440,19 @@ class PersistenceTest {
             dir.deleteRecursively()
         }
     }
+
+    /** M6: restore invalidation (and its backward phase) is not progress (STATE_MACHINE section 4). */
+    @Test
+    fun restoreInvalidationIsNotProgress() {
+        val ep = Endpoint()
+        val k = ep.setupReceiver("manifest", Phase.VERIFY_NORMAL, listOf(0, 1, 2))
+        ep.storage.durable(ep.destRef(k))[0] = 0x7F
+        ep.restart()
+        val seq = ep.engine.status(k)!!.progressSequence
+        ep.drainRestore()
+        val st = ep.engine.status(k)!!
+        assertEquals(Phase.RECEIVING, st.phase, "damaged chunk cleared, phase moved back")
+        assertEquals(listOf(0), ep.engine.missing(k).toList())
+        assertEquals(seq, st.progressSequence, "clear is not forward progress")
+    }
 }

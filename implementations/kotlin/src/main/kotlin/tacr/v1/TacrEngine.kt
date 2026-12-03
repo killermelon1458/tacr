@@ -671,9 +671,11 @@ public class TacrEngine private constructor(
             t.phase == Phase.VERIFY_REPAIR -> Phase.REPAIR
             else -> t.phase
         }
-        commit(t, phase, validated = next)
+        val before = t.phase
+        // Durable invalidation and its backward phase are not forward progress (STATE_MACHINE section 4).
+        commit(t, phase, validated = next, progress = false)
         t.validated = next
-        if (phase != t.phase) events.add(TacrEvent.PhaseChanged(t.key, phase, null))
+        if (phase != before) events.add(TacrEvent.PhaseChanged(t.key, phase, null))
     }
 
     private fun continueActive(t: Transfer) {
@@ -1158,9 +1160,10 @@ public class TacrEngine private constructor(
         validated: ChunkBitmap? = t.validated,
         manifestBinding: ByteArray? = t.manifestBinding,
         recoveryBinding: ByteArray? = t.recoveryBinding,
+        progress: Boolean = true,
     ) {
         put(t, "s", t.record(phase, reason, validated, manifestBinding, recoveryBinding).encode())
-        if (phase != t.phase || reason != t.reason) t.progressSeq++
+        if (progress && (phase != t.phase || reason != t.reason)) t.progressSeq++
         t.phase = phase
         t.reason = reason
     }
