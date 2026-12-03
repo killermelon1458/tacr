@@ -74,13 +74,18 @@ object Fixtures {
         Json.parse(File(specDir, "test-vectors/$name").readText()) as Map<String, Any?>
 
     val wire: Map<String, Any?> by lazy { load("wire-messages.json") }
+    /** Valid golden frames. */
     val frames: Map<String, ByteArray> by lazy {
         (wire["vectors"] as List<Map<String, Any?>>).associate { it["name"] as String to Bytes.unhex(it["frame_hex"] as String) }
+    }
+    /** Negative fixture frames by name. */
+    val invalidFrames: Map<String, ByteArray> by lazy {
+        (load("invalid-messages.json")["vectors"] as List<Map<String, Any?>>).associate { it["name"] as String to Bytes.unhex(it["frame_hex"] as String) }
     }
     val sources: Map<String, ByteArray> by lazy {
         (wire["sources"] as Map<String, String>).mapValues { Bytes.unhex(it.value) }
     }
-    fun frame(name: String): ByteArray = frames[name]?.copyOf() ?: error("no frame $name")
+    fun frame(name: String): ByteArray = (frames[name] ?: invalidFrames[name])?.copyOf() ?: error("no frame $name")
 }
 
 fun Any?.asMap(): Map<String, Any?> = @Suppress("UNCHECKED_CAST") (this as Map<String, Any?>)

@@ -222,6 +222,16 @@ public object Wire {
         return seal(f)
     }
 
+    /** Allocates a RECOVERY_MANIFEST frame for N digests, to be filled at `28 + 32·i` and then [sealRecovery]ed. */
+    internal fun recoveryFrame(id: TransferId, chunkCount: Int): ByteArray =
+        allocate(MessageType.RECOVERY_MANIFEST, id, Math.addExact(Math.multiplyExact(32, chunkCount), 32))
+
+    internal fun sealRecovery(frame: ByteArray, manifestTag: ByteArray): ByteArray {
+        val bodyLen = frame.size - OVERHEAD - 32
+        System.arraycopy(tag(frame, manifestTag, HEADER, bodyLen), 0, frame, HEADER + bodyLen, 32)
+        return seal(frame)
+    }
+
     /** COMPLETE or COMPLETE_ACK bound to M. */
     public fun encodeCompletion(type: MessageType, id: TransferId, manifestTag: ByteArray): ByteArray {
         require(type == MessageType.COMPLETE || type == MessageType.COMPLETE_ACK)
