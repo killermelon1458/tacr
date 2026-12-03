@@ -27,8 +27,8 @@ python3 -m pip install ./implementations/python         # or from a checkout
 
 Build from a clean export with setuptools 61 or later. The wheel is
 byte-reproducible for a fixed `SOURCE_DATE_EPOCH`; the 0.1.0a1 release
-artifacts use `1796342400`. The sdist records file modification times, so
-its digest is only stable when built from a `git archive` export.
+artifacts use `1796342400`. The sdist archive is not byte-reproducible
+(the archive records build-time metadata); its extracted contents are.
 
 ```sh
 mkdir /tmp/tacr-src && git archive HEAD implementations/python | tar -x -C /tmp/tacr-src
