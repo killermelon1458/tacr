@@ -183,3 +183,21 @@ git push origin v0.1.0-alpha.1 v0.1.0-alpha.2
 `798a369`, an ancestor of local `main`, so the push is a fast-forward. A
 GitHub release or package upload is a separate step: attach the files from
 `.work/release/0.1.0-alpha.2/` with `SHA256SUMS`.
+
+## Publication record (2026-12-03)
+
+The owner authorized publication after accepting this report. Owner decisions:
+
+- Apache-2.0 is kept with no copyright line or NOTICE file.
+- Git author information and local account names may stay public.
+- PyPI and Maven Central publication is deferred.
+- The specification remains unfrozen.
+
+| Item | Value |
+| --- | --- |
+| Public repository | https://github.com/killermelon1458/tacr (fast-forward push `798a369..2212f44`, no force) |
+| Prerelease | https://github.com/killermelon1458/tacr/releases/tag/v0.1.0-alpha.2 (marked prerelease) |
+| Published tags | `v0.1.0-alpha.2` → `2212f44`, `v0.1.0-alpha.1` → `ffaae8a` (historical M6 baseline, no separate download), `v1-draft2-implementation-baseline` → `ddd4329`, `kotlin-v1-m5-independent-baseline` → `7e27563` |
+| Python independent baseline | `c317bd2`. No tag existed and none was created; the commit is published as part of `main`'s history and is identified in `implementations/README.md`. |
+| Release assets | The wheel, sdist, Kotlin jar, sources jar, POM, Gradle module, `tacr-kotlin-0.1.0-alpha.2-maven-repo.tar.gz` (SHA-256 `546e8411695e685211d3d8d04952ada465b5d1e3ad008b0ee3ed83a2e5aefbba`, the local Maven repository layout) and `SHA256SUMS`. Every asset was downloaded anonymously after publication and matched the qualified hashes above. |
+| Kotlin packaging review | **Still outstanding.** M6-COORD-08 asks the Kotlin maintainer to review the Kotlin build and doc changes in `65dac1a` and `583380b`; that session was unavailable. The owner ruled the review non-blocking. Reproducibility and the class-level identity with alpha.1 were verified by the primary coordinator only. |
