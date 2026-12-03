@@ -12,7 +12,7 @@ Complete independent Kotlin V1 library (M1–M5), then stop before M6.
 
 ## Current milestone
 
-M1 — generic foundations (in progress).
+M3/M4 — engine committed (ebb56b9); simulator, persistence and fault qualification in progress.
 
 ## Plan
 
@@ -41,12 +41,27 @@ M1 — generic foundations (in progress).
 
 ## Completed work
 
-(none yet)
+| Commit | Content |
+| --- | --- |
+| 447f965 | M1 generic foundations (tacr.core) |
+| a2e6b24 | M2 wire codec, tags, capacity (tacr.v1 Wire/Manifest/Capacity) |
+| ebb56b9 | M3 checkpoint: TacrEngine, StateStore (memory/file), record codec |
 
 ## Validation
 
-(none yet)
+- `./gradlew test` then `python3 scripts/test-summary.py`.
+- ebb56b9: 83 tests passed (JDK 21, Linux x86-64): math/integrity fixtures, 30 golden frames
+  byte-exact, all 51 negative fixtures at codec+engine level, all 15 lifecycle scenarios.
+
+## Harness interpretation notes (fixtures)
+
+- Fixture `local_cap` 4294967295 is represented by the JVM array ceiling Int.MAX_VALUE-8 (all fixture frames are tiny).
+- `destination: false` = no accepted receiver record at the key and no storage reserved during the step
+  (verified output from a purged record is application-owned and is not deleted).
+- `restart` = process restart without `close()` (unclean session); harness then finishes restore revalidation only.
+- `repeat` with `inputs`: one input per iteration cycling through the list, then `pulls_per_input` pulls.
 
 ## Next step
 
-Implement `tacr.core` (M1) and its tests.
+Simulator end-to-end tests with fault injection; file-backed adapters; crash-at-every-boundary and
+real process-kill tests; resource-limit tests; docs.
