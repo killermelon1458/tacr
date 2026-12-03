@@ -49,9 +49,11 @@ the configured hard input frame cap MUST be at least the declared B.
 This compares against B even if every frame in the layout would fit
 within a smaller cap. Apply the check for new pending offers and again at
 acceptance. This is a local serviceability rule. An already accepted
-receiver classifies a duplicate or conflicting MANIFEST using the actual
-frame cap and the candidate's own wire validity, independently of whether
-it could admit the candidate as a new transfer. Other quota and application
+receiver that is available classifies a duplicate or conflicting MANIFEST
+using the actual frame cap and the candidate's own wire validity,
+independently of whether it could admit the candidate as a new transfer.
+A receiver paused for resources MAY classify it the same way or MAY
+discard it (Storage and persistence, Recovering active receiver progress). Other quota and application
 checks still apply.
 
 A general-purpose V1 implementation MUST support both roles for at
@@ -89,7 +91,14 @@ bounded work. If the receiver frame cap is below the retained B, or other
 required local resources are unavailable, report the active record as paused
 for resources without changing geometry, marking work complete, or deleting
 data. It can resume when compatible limits are restored or be explicitly
-abandoned. Metadata and duplicate recognition for terminal records must
+abandoned. The same rule applies when the application lowers the
+receiver frame cap below the retained B of an active receiver while the
+engine is running: the receiver MUST stop handing off data requests for
+that transfer and MUST report it as paused for resources, without changing
+geometry, until compatible limits are restored and the application resumes
+it, or it is abandoned. A live reduction of other quotas MAY pause active
+transfers in the same way or MAY apply only to later admissions.
+Metadata and duplicate recognition for terminal records must
 remain available through a supported retention path or be explicitly
 purged. A smaller current delivery budget changes scheduling feasibility,
 never the retained B or chunk boundaries.

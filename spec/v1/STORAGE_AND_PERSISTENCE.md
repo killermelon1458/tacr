@@ -103,6 +103,19 @@ that restore is in progress. Read and verification work MAY run in bounded
 steps. Retryable read or durability I/O pauses the check. Fatal failure to
 read or commit fails the transfer safely.
 
+While a transfer is unavailable for restore revalidation or is paused,
+frames addressed to it MUST NOT change its validated chunk state, hand off
+requests, emit replies or count as progress. The receiver MAY discard
+them. Liveness then relies on the peer's retransmission after the
+application retries; no wire message announces unavailability. One
+exception applies to an active receiver paused for resources: it MAY
+classify a known-key MANIFEST as Resource limits describes for accepted
+receivers. An identical MANIFEST then has no effect, and a different valid
+MANIFEST fails the transfer as MANIFEST_CONFLICT (State machine,
+Duplicate offers). Alternatively it MAY discard the MANIFEST, and a
+conflict is then classified when the transfer is next available. A
+MANIFEST for a transfer that is restoring or paused for I/O is discarded.
+
 Revalidate exact logical chunk bytes against CRC-32C in RECEIVING,
 VERIFY_NORMAL and WAIT_RECOVERY. In SCAN_RECOVERY, REPAIR and VERIFY_REPAIR
 use the retained recovery SHA-256 and ordinary CRC-32C. Clear mismatches as
