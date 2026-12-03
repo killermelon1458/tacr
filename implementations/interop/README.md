@@ -44,3 +44,11 @@ The timing workload holds message budget, chunk size, source content,
 process relay and native durable mode constant across directions. The
 measurements include control framing and harness overhead. Each adapter's
 native commit mechanism retains its normal durability settings.
+
+Compare the two libraries' native checksum and hash routines on a
+matched 100 MiB in-memory workload. The peer jar supplies the actual
+Kotlin implementation classes.
+
+```sh
+PYTHONPATH=implementations/python python3 implementations/interop/primitive_bench.py /absolute/path/to/tacr-interop-driver.jar
+```

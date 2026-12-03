@@ -454,14 +454,14 @@ def benchmark(new_case):
                 transfer = Transfer(identifier(size), direction, data, 65500, 65536)
                 key = transfer.identifier
                 sender.put(transfer.name, transfer.data)
+                sender.call("LIMITS", transfer.budget, 16 * 1024**2)
+                receiver.call("LIMITS", transfer.budget, 16 * 1024**2)
                 initial = [rss(p) for p in case.endpoints]
                 total = start = monotonic()
                 sender.send(key, transfer.name, transfer.chunk, transfer.budget)
                 sender.drain()
                 preparation = monotonic() - start
                 start = monotonic()
-                sender.call("LIMITS", transfer.budget, 16 * 1024**2)
-                receiver.call("LIMITS", transfer.budget, 16 * 1024**2)
                 accept_wire(receiver, sender.pull(), key)
                 receiver.retry(key)
                 sender.receive(receiver.pull())
