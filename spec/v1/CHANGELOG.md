@@ -17,3 +17,18 @@
 
 Draft 1 is preserved at canonical commit `798a369`. Draft encodings are
 incompatible. This candidate uses the same provisional version octet.
+
+## D2-REVIEW-01 corrections
+
+- Clarified the adapter requirements for interrupted writes and unclean
+  restarts. Unknown write impact requires revalidating all V-set chunks.
+  Ordered scan invalidation is an alternative to atomic repair publication.
+- Restored normative precedence, requirement terminology and qualification
+  gates, including two independent implementations in different languages
+  before freeze.
+- Defined overflow-safe manifest count validation and the receiver's
+  declared-budget admission and restore threshold.
+- Required unique IDs across a sender's own transfers in all contexts.
+  Clarified control fairness and duplicate offers after completion.
+- Added budget, integer, scheduler and storage restart regressions. Existing
+  canonical frame bytes are unchanged.

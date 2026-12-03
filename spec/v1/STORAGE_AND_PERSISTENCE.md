@@ -10,17 +10,15 @@ immutable throughout active work and must reopen with the same identity
 after restart. Receiver destination is private until sealed. External
 writes during receive or verification violate the adapter contract.
 
-An interrupted or failed write must leave other committed ranges intact,
-or the adapter must recover them or identify the entire set of potentially
-affected ranges before use. Clear affected progress conservatively in the
-same recovered checkpoint and recheck or refill under the governing phase.
-In ordinary receive return to RECEIVING if holes are found. In repair return
-to REPAIR using the retained recovery list. In WAIT_RECOVERY or SCAN_RECOVERY
-clear affected V bits without leaving the recovery phase. The scan skips
-already invalidated indexes. An adapter unable to prove isolation or identify
-every affected range must provide a recoverable isolation mechanism
-or fail the transfer safely. Report post-verification storage loss
-separately from historical completion.
+An adapter MUST document whether interrupted or failed writes can affect
+other committed ranges under its stated failure model. Following a failed
+write or an unclean restart, the receiver MUST apply the restore procedure
+in §4 whenever the integrity of a previously validated range is uncertain.
+An adapter may establish integrity through write isolation or recovery of
+the original bytes. Otherwise the receiver can clear known affected bits or
+revalidate stored bytes. The procedure does not require a write-intent
+record. Report post-verification storage loss separately from historical
+completion.
 
 Both roles may pause on explicitly retryable I/O or resource unavailability.
 Resume only by application action, preserving durable invariants. Fatal I/O
@@ -60,9 +58,12 @@ completed or transferred to a durable cleanup journal.
    publish V. Batching follows the same order.
 3. Publish a recovery transition as a checkpoint of phase, applicable
    integrity metadata and conservative progress. The first recovery list
-   and SCAN_RECOVERY publish together. Scan results become visible only
-   when recovery phase and invalidations publish together. A crash
-   cannot restore repair checks with ordinary-only validated progress.
+   and SCAN_RECOVERY MUST publish together. Scan invalidations and the
+   successor phase may publish atomically. Alternatively, durably clear
+   all invalidated bits before committing REPAIR or VERIFY_REPAIR.
+   A crash between clear batches leaves SCAN_RECOVERY read-only and
+   restartable. The scan MUST skip already cleared bits. Repair MUST NOT
+   commit before all required clears are durable.
 4. Ensure exact durable object, matching final SHA and durable seal before
    committing VERIFIED or use one atomic seal/status transaction. Do not
    expose successful output or hand off COMPLETE until the commit. A
@@ -83,14 +84,44 @@ storage-specific wire representation.
 ## 4. Restore and ownership
 
 Validate record version, key, bounded scalar values, phase, bitmap and hash
-metadata, and reopen exact storage as applicable. Check ordered durability
-invariants before exposing status or work. Malformed local records fail
-closed. Resume verification/scan when their result lacks a checkpoint.
-Optional revalidation can clear suspect normal progress or repair progress
-using the governing checks. It must preserve the recovery phase and
-metadata. Verified outcome remains queryable after handoff without asserting
-that output is still available. The application must provide fresh admission
-and reschedule outstanding work after restart as appropriate.
+metadata, and reopen exact storage as applicable. Malformed local records
+fail closed. Resume verification or scanning when their result lacks a
+checkpoint.
+
+### Recovering active receiver progress
+
+After a failed write or unclean restart, finish or quiesce any pending writes
+before using the destination. Revalidation MUST read from a recoverably
+durable state, so a dirty cache cannot hide an interrupted write. For each
+V-set chunk whose bytes may have changed and were not restored by the adapter, the receiver MUST clear V
+or revalidate the bytes. If the adapter cannot bound the affected ranges,
+the receiver MUST revalidate every V-set chunk. Keep the transfer
+unavailable for active wire processing, validated progress reporting,
+request handoff and completion until this check finishes and the
+conservative progress checkpoint is durable. Progress status may indicate
+that restore is in progress. Read and verification work MAY run in bounded
+steps. Retryable read or durability I/O pauses the check. Fatal failure to
+read or commit fails the transfer safely.
+
+Revalidate exact logical chunk bytes against CRC-32C in RECEIVING,
+VERIFY_NORMAL and WAIT_RECOVERY. In SCAN_RECOVERY, REPAIR and VERIFY_REPAIR
+use the retained recovery SHA-256 and ordinary CRC-32C. Clear mismatches as
+in the recovery scan, including failure on SHA match with CRC mismatch.
+A V-clear chunk stays clear. Durably publish any clears with a resumable
+phase before returning to active processing. New holes in VERIFY_NORMAL
+return to RECEIVING. New holes in VERIFY_REPAIR return to REPAIR. In
+WAIT_RECOVERY and SCAN_RECOVERY keep the phase and any applicable list.
+Optional revalidation under a stronger local policy follows the same rules.
+
+Revalidation does not replace the durability barrier before setting V,
+the recoverable checkpoint for metadata, or the final whole-object SHA-256
+and seal before VERIFIED. It establishes conservative progress after an
+interruption. Verified outcome remains queryable after handoff without
+asserting current output availability. The application must provide fresh
+admission for offers that were pending before restart and reschedule outstanding work after
+restart as appropriate.
+
+### Ownership
 
 The application owns any source or destination it supplies as
 application-owned. The engine releases references or emits cleanup

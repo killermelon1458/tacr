@@ -24,7 +24,7 @@ MUST provide incremental CRC-32C and SHA-256, independent of message encoding; i
 
 ## C. Byte-range storage
 
-Separate read-only source and writable destination abstractions, with length, exact bounded positional reads/writes and a durability barrier/transaction mechanism. A source or destination can be a bounded view of another object: translate offset using checked addition; reject ranges outside the view. A view MUST NOT require an intermediate file or full copy. A resumable engine MUST provide a durable adapter satisfying the storage contract. Files and bounded memory fixtures are examples. Storage lifecycle, paths, allocation and permissions are application-local. Provide a commit or replay boundary that composes generic progress with opaque caller metadata. Preserve ranges across interrupted writes or restore conservative progress as specified in STORAGE_AND_PERSISTENCE.
+Separate read-only source and writable destination abstractions, with length, exact bounded positional reads/writes and a durability barrier/transaction mechanism. A source or destination can be a bounded view of another object: translate offset using checked addition; reject ranges outside the view. A view MUST NOT require an intermediate file or full copy. A resumable engine MUST provide a durable adapter satisfying the storage contract. Files and bounded memory fixtures are examples. Storage lifecycle, paths, allocation and permissions are application-local. Provide a commit or replay boundary that composes generic progress with opaque caller metadata. Provide isolation, recovery or readback of validated ranges under the failure model so the caller can restore conservative progress as specified in STORAGE_AND_PERSISTENCE.
 
 ## D. V1 codec and policy
 

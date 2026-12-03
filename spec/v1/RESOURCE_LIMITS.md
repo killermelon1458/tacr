@@ -15,14 +15,18 @@ B includes the 32-byte envelope and excludes transport overhead. It is
 selected out of band and fixed in MANIFEST along with C and L. Require:
 
 - `112 ≤ B ≤ 2^32-1`, `1 ≤ C ≤ B-36`.
-- L is an encoded u64. SHA-256 input must fit its bit-length field, so
-  `L ≤ 2^61-1`; this check is redundant after valid V1 capacity arithmetic.
+- L is an encoded u64. Receivers MUST check `L ≤ 2^61-1` before using
+  it in layout validation. The SHA-256 bit-length field requires this bound.
+  A layout that passes overflow-free V1 capacity checks is already below
+  the bound.
 - `112+4*N ≤ B` and `64+32*N ≤ B`.
 - `32+ceil(N/8) ≤ B` and `64 ≤ B` follow from the previous bounds.
   No bitmap request is emitted when N is zero.
 - Both implementations and the application must support B, C, N, L and
   the required state. The application must deliver whole TACR frames even
-  after a transport change, using external framing as needed.
+  after a transport change, using external framing as needed. For safe
+  MANIFEST decoding, derive the entry count from P and compare it to N
+  in the order defined in [WIRE_FORMAT §4](WIRE_FORMAT.md#4-validation-order-and-malformed-input).
 
 For valid B and C, `Ncap = min((B-112)//4, (B-64)//32)` and
 `Lcap = C*Ncap`. At the wire ceiling Ncap is 134,217,725, below the u32
@@ -38,7 +42,17 @@ search is sufficient. At C=80, B=116 fits one chunk. At B=65536 and
 C=65500, Ncap=2046 and Lcap=134013000. At the wire ceiling C=4294967259,
 Lcap=576460734452465775. These are geometry bounds, not device quotas.
 
-## Capability profiles
+## Receiver budget and capability profiles
+
+For receiver admission and servicing restored active receiver records,
+the configured hard input frame cap MUST be at least the declared B.
+This compares against B even if every frame in the layout would fit
+within a smaller cap. Apply the check for new pending offers and again at
+acceptance. This is a local serviceability rule. An already accepted
+receiver classifies a duplicate or conflicting MANIFEST using the actual
+frame cap and the candidate's own wire validity, independently of whether
+it could admit the candidate as a new transfer. Other quota and application
+checks still apply.
 
 A general-purpose V1 implementation MUST support both roles for at
 least one active transfer with every wire-valid shape satisfying
@@ -71,8 +85,9 @@ and CPU per step independent of L (or a documented smaller object bound
 that allows the whole job within the step budget).
 
 On restore under decreased quotas, first validate metadata safely under
-bounded work. Report an incompatible active record as paused for
-resources without changing geometry, marking work complete, or deleting
+bounded work. If the receiver frame cap is below the retained B, or other
+required local resources are unavailable, report the active record as paused
+for resources without changing geometry, marking work complete, or deleting
 data. It can resume when compatible limits are restored or be explicitly
 abandoned. Metadata and duplicate recognition for terminal records must
 remain available through a supported retention path or be explicitly

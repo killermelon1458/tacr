@@ -26,9 +26,13 @@ Other inputs are ignored. Select pending DATA so that every continuously
 pending index is handed off within finitely many eligible pulls under
 continued service, even if earlier indexes are repeatedly requested.
 A cursor starting after the last handed-off index and wrapping over N
-satisfies this rule. Coalesced control work and DATA must both receive
-service if continually eligible. Pulls and resumable jobs may be serviced
-separately. Pending state may be volatile. A handoff does not establish
+satisfies this rule for DATA pulls. Each continuously eligible pending
+control type and DATA MUST receive handoff within finitely many eligible
+pulls, even when other work is re-raised before every pull. For example,
+round-robin service among MANIFEST, cached RECOVERY_MANIFEST and DATA,
+skipping empty classes, can be combined with the DATA cursor. Document the
+service bound under continued pulls. Pulls and resumable jobs may be
+serviced separately. Pending state may be volatile. A handoff does not establish
 delivery. No transport receipt callback is required.
 
 Generate recovery hashes in chunk order in one bounded-buffer pass over
@@ -44,9 +48,10 @@ generation. See storage for source lifetime and error semantics.
 
 ## 2. Admission
 
-For a valid MANIFEST at an unknown key, keep a bounded, volatile pending
-offer containing the exact immutable manifest (or a stable exact-content
-reference), with a local handle unique per pending incarnation. Report it
+For a valid MANIFEST at an unknown key that passes local offer limits
+including the declared B requirement in RESOURCE_LIMITS, keep a bounded,
+volatile pending offer containing the exact immutable manifest (or a stable
+exact-content reference), with a local handle unique per pending incarnation. Report it
 to the application. No other frame creates a transfer. Before acceptance
 discard all DATA and completion-related input. If the application knows
 an expected ID it MAY explicitly request that manifest with bounded
@@ -109,10 +114,9 @@ RECOVERY_MANIFEST. On receipt commit its validated contents and SCAN_RECOVERY to
 WAIT_RECOVERY sends REQUEST_RECOVERY without changing durable state.
 During the scan, compare each chunk still marked in V with its expected SHA and CRC. Leave any already invalidated bits clear.
 SHA match with CRC mismatch fails as inconsistent metadata. A SHA
-mismatch marks the chunk for invalidation irrespective of CRC. Commit
-REPAIR atomically with the recovery list and the invalidated V bits
-cleared. If no bits are missing, enter VERIFY_REPAIR directly with that
-same checkpoint. Repeat the read-only scan after interruption if the new
+mismatch marks the chunk for invalidation irrespective of CRC. Publish the invalidated V bits and the successor phase using the
+checkpoint ordering in STORAGE_AND_PERSISTENCE §3. Enter REPAIR if bits
+are missing, otherwise enter VERIFY_REPAIR. Repeat the read-only scan after interruption if the new
 checkpoint was never committed. A valid identical recovery list in
 SCAN_RECOVERY, REPAIR or VERIFY_REPAIR is ignored. A fully valid different
 list in these phases fails with RECOVERY_CONFLICT. Ignore the list in all
@@ -124,16 +128,16 @@ For an accepted active receiver, compare M for a fully valid MANIFEST
 (as defined in WIRE_FORMAT §4). An identical offer preserves phase and
 progress. A different valid offer fails as MANIFEST_CONFLICT without
 replacing the original. SHA-256 equality is used as canonical content
-equality. On any retained verified receiver record, an identical
-MANIFEST schedules one coalesced COMPLETE, including after confirmation
-expires. Other manifests cannot downgrade the record. FAILED and
+equality. In VERIFIED or VERIFIED_UNCONFIRMED_EXPIRED, a valid identical
+MANIFEST MUST schedule one coalesced COMPLETE. In CONFIRMED, it MAY do so.
+Other manifests cannot downgrade a verified record. FAILED and
 ABANDONED records drop all wire input.
 
 A valid COMPLETE_ACK in VERIFIED or VERIFIED_UNCONFIRMED_EXPIRED commits
 CONFIRMED and discards queued COMPLETE. CONFIRMED ignores duplicate ACK. VERIFIED retries COMPLETE until
 confirmation or local expiry. Expired and confirmed records have no active
-confirmation retry. They may answer identical offers without reopening
-storage or exposing output again. Verified success is historical once
+confirmation retry. Replies to identical offers use retained metadata
+without reopening storage or exposing output again. Verified success is historical once
 committed, even if confirmation expires or output is moved or lost.
 
 ## 4. Scheduling, progress and termination

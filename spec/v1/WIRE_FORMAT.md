@@ -119,9 +119,14 @@ that assertion. Terminal records retain M and B for retry and validation.
    MANIFEST instead uses its own declared B, even for duplicate or conflict
    classification. Hard local decoder capability limits apply in either
    case. Temporary admission quotas apply to new offers and acceptance.
-3. Check type shape, scalar and contextual bounds. For MANIFEST derive N
-   and check the ordinary and recovery capacities and exact body length
-   before copying lists. For RECOVERY_MANIFEST use the accepted N and M.
+3. Check type shape, scalar and contextual bounds. For MANIFEST, first
+   require `P ≥ 80` and `(P−80) mod 4 = 0`. The encoded entry count is
+   `n = (P−80)//4`. Check B and C against the scalar bounds and require
+   `L ≤ 2^61−1`. Then require `L//C + (1 if L%C else 0) = n`.
+   Check ordinary capacity by comparing the actual frame size to B and
+   recovery capacity by requiring `n ≤ (B−64)//32`. Apply these checks
+   before copying lists. Use the bounded n for subsequent count arithmetic.
+   For RECOVERY_MANIFEST use the accepted N and M.
    Verify each applicable tag before creating an offer, classifying a
    conflict or acting on completion. DATA integrity and phase rules apply
    before any storage mutation.
@@ -129,4 +134,6 @@ that assertion. Terminal records retain M and B for retry and validation.
    mutation, deadline progress or automatic reply. Bounded diagnostics may
    be recorded. Valid duplicates and conflicts follow the state machine.
 
-An unknown valid MANIFEST is eligible for bounded pending-offer storage.
+An unknown valid MANIFEST is eligible for bounded pending-offer storage
+only if it passes the receiver admission limits in RESOURCE_LIMITS,
+including the hard input cap for the declared B.

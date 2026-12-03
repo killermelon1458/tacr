@@ -81,7 +81,7 @@ def fixture_sets():
         r=cap(B,C)
         capacities.append(dict(B=str(B),C=str(C),valid=r is not None,Ncap=None if r is None else str(r[0]),Lcap=None if r is None else str(r[1])))
     admissions=[]
-    for L,C,B in [(0,1,112),(1,1,115),(1,1,116),(21,9,160),(21,9,159),(27,9,160),(28,9,160),(80,80,116),(81,80,116),((U32-36)*((U32-64)//32),U32-36,U32),((U32-36)*((U32-64)//32)+1,U32-36,U32),(2**32,1,2**32-1),(LMAX+1,1,U32),(0,0,160),(0,125,160),(343,17,1024)]:
+    for L,C,B in [(0,1,112),(1,1,115),(1,1,116),(21,9,160),(21,9,159),(27,9,160),(28,9,160),(80,80,116),(81,80,116),((U32-36)*((U32-64)//32),U32-36,U32),((U32-36)*((U32-64)//32)+1,U32-36,U32),(2**32,1,2**32-1),(LMAX+1,1,U32),(2**62,1,4096),(0,0,160),(0,125,160),(343,17,1024)]:
         r=cap(B,C); n=(L//C+bool(L%C)) if C>0 else None
         admissions.append(dict(L=str(L),C=str(C),B=str(B),N=None if n is None else str(n),valid=r is not None and 0<=L<=r[1]))
     math = dict(layouts=layouts,capacities=capacities,admissions=admissions, invalid_layouts=[{'L':'0','C':'0'},{'L':'-1','C':'1'},{'L':'1','C':'-1'}])
@@ -139,8 +139,10 @@ def fixture_sets():
             raw, preimage = tagged_message(kind, tid, binding=binding)
             positive(prefix + name, raw, offer_name, preimage)
 
-    def negative(name, raw, expected, manifest=None, state=None, local_cap=U32):
-        invalid.append(dict(name=name, frame_hex=raw.hex(), expected_violation=expected,
+    def negative(name, raw, expected, manifest=None, state=None, local_cap=U32,
+                 *, first_check=False):
+        label = 'expected_first_check' if first_check else 'expected_violation'
+        invalid.append(dict(name=name, frame_hex=raw.hex(), **{label: expected},
                             manifest=manifest, state=state, local_cap=local_cap))
 
     def bytes_for(name):
@@ -160,7 +162,7 @@ def fixture_sets():
     draft1_empty = struct.pack('>QIII32sII', 0, 1, 0, 92, sha(b''), 0, 0)
     negative('draft1_empty_shape', frame(1, draft1_empty, EMPTY_ID), 'manifest_length')
     negative('over_retained_budget_data', frame(3, u32(0) + bytes(b - 35)),
-             'transfer_budget', 'manifest', 'RECEIVING')
+             'transfer_budget', 'manifest', 'RECEIVING', first_check=True)
     for name, body, reason in [
             ('zero_C', manifest_body(data, c, b, nominal=0), 'chunk_size'),
             ('chunk_exceeds_B', manifest_body(b'', 1, 112, nominal=77), 'chunk_size'),
@@ -170,7 +172,14 @@ def fixture_sets():
             ('missing_crc', manifest_body(data, c, b)[:-4], 'manifest_length'),
             ('extra_crc', manifest_body(data, c, b) + bytes(4), 'manifest_length')]:
         raw, _ = tagged_message(1, ID, body)
-        negative(name, raw, reason)
+        negative(name, raw, reason, first_check=name == 'ordinary_budget_one_short')
+    for name, length, reason in [
+            ('large_layout_empty_list', 1 << 59, 'manifest_length'),
+            ('sha_length_boundary', LMAX + 1, 'object_length')]:
+        raw, _ = tagged_message(1, ID, manifest_body(b'', 1, 4096, length=length))
+        negative(name, raw, reason, first_check=True)
+    raw, _ = tagged_message(1, ID, manifest_body(data, c, b) + bytes(1))
+    negative('misaligned_crc_list', raw, 'manifest_length')
     negative('ordinary_body_corruption', frame(1, valid[28:44] + bytes([valid[44] ^ 1])
                                                + valid[45:-4]), 'manifest_tag')
     recovery_raw = bytes_for('recovery_manifest')

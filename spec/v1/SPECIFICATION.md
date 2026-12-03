@@ -20,7 +20,24 @@ The application provides logical routing context, admission, source/destination 
 
 ## 3. Identity and security boundary
 
-A transfer ID is 16 bytes generated with a collision-resistant random source (128 random bits recommended; no UUID layout required). Sender MUST avoid reuse within its context, including completed/expired IDs. A deterministic supplied ID MAY be accepted for fixtures or applications providing equivalent uniqueness. An all-zero value is allowed on wire, but is not recommended for generated IDs. Key state by `(application context, transfer ID)`; enforce a single local role for that key. A context is an opaque local routing/isolation handle, never encoded. It need not represent an authenticated peer. The app must route all messages from all chosen transports for a transfer to the same context. Conflicting directions under the same key are not allowed; reject the collision without replacing existing state.
+A transfer ID is 16 bytes. A sender MUST choose a fresh ID for each transfer
+it originates across all its contexts, including simultaneous transfers of
+identical objects to different receivers and transfers after restart or
+purge. Sender-side allocation MUST prevent collisions with its live and
+retained originated transfers across contexts, including concurrent
+allocations. Use a collision-resistant random source (128 random bits
+recommended) or an application-supplied scheme with equivalent uniqueness.
+A content-only ID does not meet this requirement. The all-zero value is
+legal on wire. No UUID layout is required.
+
+Key state by `(application context, transfer ID)` and enforce a single
+local role for that key. On a role collision, reject without replacing
+existing state. Context is an opaque local routing and isolation handle.
+The application MUST route every message for a transfer to its assigned
+context on every transport. Transfer IDs may coincide across independent
+originators. Context is local and is excluded from wire tags. If a frame
+is misrouted between independent transfers with identical IDs and identical
+manifests, their wire tags cannot distinguish them.
 
 No ID, checksum, digest, message, or completion assertion authenticates anyone. An adversary who can change both content and expected digests or forge completion can defeat these guarantees. Integrity guarantees assume the intended manifest and completion assertion are trustworthy and the source is immutable. CRC is for accidental error detection; SHA-256 matching is computational assurance, not an absolute proof. Applications with adversarial channels MUST provide external authenticity/replay protection if they need protection against such attacks. Decoder safety and finite resource limits are required even on unauthenticated inputs.
 
@@ -28,7 +45,7 @@ No ID, checksum, digest, message, or completion assertion authenticates anyone. 
 
 * **Offered:** sender has a durable source/manifest; receiver has not necessarily accepted.
 * **Accepted:** receiver has admitted the manifest and reserved a durable destination and state.
-* **Validated chunk:** exact expected length and CRC; in repair, also expected SHA-256. A received bit means the checked bytes were durably committed, not merely seen.
+* **Validated chunk:** exact expected length and CRC; in repair, also expected SHA-256. A received bit means the checked bytes were durably committed. Restore or interrupted-write recovery can invalidate that bit before returning the transfer to active service.
 * **Verified receiver completion:** all required bytes exist durably, final SHA-256 matches, and completion status is committed. Only now may bytes be made available as successful output. A verified object MUST be sealed against engine writes.
 * **Sender completion:** sender accepted a matching COMPLETE, durably recorded it, and may release source. This is knowledge of a receiver assertion, not proof of identity or application consumption.
 * **Receiver confirmation:** verified receiver accepted matching COMPLETE_ACK. ACK confirms sender's recorded completion, not that an application consumed the bytes.

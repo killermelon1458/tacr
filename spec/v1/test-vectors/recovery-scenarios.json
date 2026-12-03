@@ -60,6 +60,32 @@
         {"op":"retry","expect":{}},
         {"op":"pull","expect":{"request_indexes":[0,1]}}
       ]
+    },
+    {
+      "name":"unknown_neighbor_damage_receiving",
+      "steps":[
+        {"op":"setup","role":"receiver","manifest":"manifest","phase":"RECEIVING","validated":[0,2],"expect":{"missing":[1]}},
+        {"op":"receive","frame":"data_1","cut":"interrupted_write","damage":{"index":0,"xor_first_byte":1},"expect":{}},
+        {"op":"restart","expect":{"phase":"RECEIVING","missing":[0,1],"validated":[2]}},
+        {"op":"retry","expect":{}},
+        {"op":"pull","expect":{"request_indexes":[0,1]}},
+        {"op":"receive","frame":"data_0","expect":{"missing":[1]}},
+        {"op":"receive","frame":"data_1","expect":{"phase":"VERIFY_NORMAL"}},
+        {"op":"work","expect":{"phase":"VERIFIED","verified":true}}
+      ]
+    },
+    {
+      "name":"unknown_neighbor_damage_repair",
+      "steps":[
+        {"op":"setup","role":"receiver","manifest":"manifest","phase":"REPAIR","validated":[0,2],"expect":{"missing":[1]}},
+        {"op":"receive","frame":"data_1","cut":"interrupted_write","damage":{"index":0,"source_from":"collision_data_0"},"expect":{}},
+        {"op":"restart","expect":{"phase":"REPAIR","missing":[0,1],"validated":[2]}},
+        {"op":"retry","expect":{}},
+        {"op":"pull","expect":{"request_indexes":[0,1]}},
+        {"op":"receive","frame":"data_0","expect":{"missing":[1]}},
+        {"op":"receive","frame":"data_1","expect":{"phase":"VERIFY_REPAIR"}},
+        {"op":"work","expect":{"phase":"VERIFIED","verified":true}}
+      ]
     }
   ]
 }

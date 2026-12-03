@@ -1,8 +1,8 @@
 {
-  "scenarios": [
+  "scenarios":[
     {
-      "name": "admission_race",
-      "steps": [
+      "name":"admission_race",
+      "steps":[
         {"op":"receive","frame":"empty_manifest","expect":{"offer":"h1","destination":false}},
         {"op":"receive","frame":"empty_manifest","expect":{"offer":"h1","notifications":1}},
         {"op":"receive","frame":"conflict_over_retained_budget","expect":{"offer":"h1","reason":"MANIFEST_CONFLICT"}},
@@ -84,8 +84,27 @@
       "name":"capacity_pause_and_resume",
       "steps":[
         {"op":"setup","role":"receiver","manifest":"manifest","phase":"RECEIVING","expect":{"missing":[0,1,2]}},
-        {"op":"restart","local_cap":159,"expect":{"paused":"resources","B":192,"manifest":"manifest"}},
+        {"op":"restart","local_cap":170,"expect":{"paused":"resources","B":192,"manifest":"manifest"}},
         {"op":"resume","local_cap":192,"expect":{"paused":null,"missing":[0,1,2],"B":192}}
+      ]
+    },
+    {
+      "name":"declared_budget_admission",
+      "steps":[
+        {"op":"receive","frame":"manifest","local_cap":170,"expect":{"offer":null,"destination":false}},
+        {"op":"receive","frame":"manifest","local_cap":192,"expect":{"offer":"h1"}},
+        {"op":"accept","target":"h1","local_cap":192,"expect":{"phase":"RECEIVING"}},
+        {"op":"receive","frame":"same_object_other_budget","local_cap":192,"expect":{"phase":"FAILED","reason":"MANIFEST_CONFLICT"}}
+      ]
+    },
+    {
+      "name":"control_and_data_fairness",
+      "steps":[
+        {"op":"setup","role":"sender","manifest":"manifest","expect":{"phase":"OFFERED"}},
+        {"op":"receive","frame":"request_all","expect":{"pending":[0,1,2]}},
+        {"op":"receive","frame":"request_recovery","expect":{}},
+        {"op":"work","expect":{"completed_recovery_passes":1}},
+        {"op":"repeat","count":9,"inputs":["request_manifest","request_recovery","request_0"],"pulls_per_input":1,"expect":{"handed_off_includes":["manifest","recovery_manifest","data_2"]}}
       ]
     }
   ]

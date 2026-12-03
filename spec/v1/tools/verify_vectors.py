@@ -77,15 +77,16 @@ def decode(raw, known=None, state=None, local_cap=MAX):
 
     if kind == 1:
         require(len(payload) >= 80, 'manifest_length')
+        n, remainder = divmod(len(payload) - 80, 4)
+        require(remainder == 0, 'manifest_length')
         length, c, b = uint(payload[:8]), uint(payload[8:12]), uint(payload[12:16])
         require(112 <= b <= MAX, 'declared_budget')
-        require(1 <= c and 36+c <= b, 'chunk_size')
+        require(1 <= c <= b-36, 'chunk_size')
         require(length < 2**61, 'object_length')
-        n = (length+c-1)//c
-        ordinary, recovery, *_ = frame_sizes(n, c)
-        require(len(raw) == ordinary, 'manifest_length')
-        require(ordinary <= b, 'ordinary_budget')
-        require(recovery <= b, 'recovery_budget')
+        full_chunks, tail = divmod(length, c)
+        require(n == full_chunks + bool(tail), 'manifest_length')
+        require(len(raw) <= b, 'ordinary_budget')
+        require(n <= (b-64)//32, 'recovery_budget')
         require(length != 0 or payload[16:48] == sha(b''), 'empty_digest')
         digest, preimage = tag(raw, payload[:-32])
         require(payload[-32:] == digest, 'manifest_tag')
@@ -210,10 +211,13 @@ def verify_wire():
         try:
             decode(raw, manifests.get(v['manifest']), v['state'], v['local_cap'])
         except ValueError as exc:
-            assert str(exc) == v['expected_violation'], (v['name'], exc)
+            expectations = {'expected_violation', 'expected_first_check'} & v.keys()
+            assert len(expectations) == 1, v['name']
+            expected = v[expectations.pop()]
+            assert str(exc) == expected, (v['name'], exc)
         else:
             raise AssertionError(f"accepted {v['name']}")
-    print(f"Wire fixtures: {len(names)} valid encodings and {len(failures)} exact rejection predicates")
+    print(f"Wire fixtures: {len(names)} valid encodings and {len(failures)} specified rejection checks")
 
 
 def emit_crypto_cases():

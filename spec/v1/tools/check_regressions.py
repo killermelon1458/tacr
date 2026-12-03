@@ -40,23 +40,30 @@ def check_repair(wire, frames):
 
 
 def check_scheduling():
-    # Try every four-index arrival prefix of length four. Index 3 is
-    # initially pending and must reach handoff within four eligible pulls.
-    trials = 0
+    # Index 3 starts pending. Re-raise both control types before each pull
+    # and enumerate every request bitmap arrival at the four DATA slots.
     for arrivals in product(range(8), repeat=4):
         pending, cursor = {3}, 0
+        ready_controls = set()
         sent = []
-        for mask in arrivals:
-            pending.update(i for i in range(3) if mask & (1 << i))
-            if not pending:
+        for slot in range(12):
+            ready_controls.update(('manifest', 'recovery_manifest'))
+            work = slot % 3
+            if work < 2:
+                control = ('manifest', 'recovery_manifest')[work]
+                ready_controls.remove(control)
+                sent.append(control)
                 continue
-            selected = min(pending, key=lambda i: (i - cursor) % 4)
-            pending.remove(selected)
-            sent.append(selected)
-            cursor = (selected + 1) % 4
+            mask = arrivals[slot // 3]
+            pending.update(i for i in range(3) if mask & (1 << i))
+            if pending:
+                selected = min(pending, key=lambda i: (i - cursor) % 4)
+                pending.remove(selected)
+                sent.append(selected)
+                cursor = (selected + 1) % 4
         assert 3 in sent, arrivals
-        trials += 1
-    print(f'Cursor fairness: {trials} bounded re-request schedules')
+        assert sent.count('manifest') == sent.count('recovery_manifest') == 4
+    print('Three-class round robin: 4096 re-request schedules with both controls re-raised')
 
 
 def check_checkpoints():
@@ -68,25 +75,53 @@ def check_checkpoints():
         (frozenset({0}), frozenset({0})),
     ]
     assert all(progress <= durable for durable, progress in publication)
-    old = ('SCAN_RECOVERY', 'list-A', frozenset({0, 1, 2}))
-    new = ('REPAIR', 'list-A', frozenset({1, 2}))
-    for commits in (False, True):
-        phase, metadata, progress = new if commits else old
-        assert metadata == 'list-A'
-        if phase == 'REPAIR':
-            assert {0, 1, 2} - progress == {0}
-    affected = {0, 1}
-    assert new[2] - affected == {2}
-    print('Checkpoint predicates: bytes before progress, repair publication, uncertain neighbor')
+    list_id = 'list-A'
+    for cleared in range(3):
+        # A pre-transition cut can leave any durably cleared subset.
+        phase, metadata = 'SCAN_RECOVERY', list_id
+        progress = {0, 1, 2} - set(range(cleared))
+        progress.difference_update({0, 1})  # Resumed pass skips cleared bits.
+        assert phase == 'SCAN_RECOVERY' and metadata == list_id
+        assert progress == {2}
+    assert {0, 1, 2} - {2} == {0, 1}
+    print('Checkpoint predicates: bytes before V and scan replay through every clear cut')
 
 
-def check_capacity():
+def check_neighbor_revalidation(wire, frames):
+    source = bytes.fromhex(wire['sources']['manifest'])
+    c = decode(frames['manifest'])['C']
+    original = [source[i:i+c] for i in range(0, len(source), c)]
+    cached = frames['collision_data_0'][32:-4]
+    damaged = bytes([original[0][0] ^ 1]) + original[0][1:]
+    for phase, first, verify in [
+            ('RECEIVING', damaged, crc), ('REPAIR', cached, sha)]:
+        stored = [first, b'', original[2]]
+        # The interrupted target at index 1 did not get a progress commit.
+        v_before = {0, 2}
+        v_after = {i for i in v_before if verify(stored[i]) == verify(original[i])}
+        assert v_after == {2}, phase
+        missing = set(range(len(stored))) - v_after
+        assert missing == {0, 1}, phase
+        for i in missing:
+            stored[i] = original[i]
+        assert sha(b''.join(stored)) == sha(source), phase
+    assert crc(cached) == crc(original[0])
+    print('Unknown neighbor damage: CRC revalidation in receive, SHA revalidation in repair')
+
+
+def check_capacity(frames):
     # The maximum L within the baseline still depends on C and both lists.
     assert valid_layout(1048576, 1024, 65536)
     assert not valid_layout(1048576, 512, 65536)
     assert valid_layout(0, 1, 112)
     assert not valid_layout(1, 1, 115)
     assert valid_layout(1, 1, 116)
+    cap, admission_boundary = 170, 192
+    offer = decode(frames['manifest'], local_cap=cap)
+    assert len(frames['recovery_manifest']) == 160 < cap < offer['B']
+    assert offer['B'] == admission_boundary
+    assert decode(frames['same_object_other_budget'], local_cap=admission_boundary)['B'] > admission_boundary
+    print('Declared budget: wire-valid offer below actual cap, declared B above cap')
 
 
 def check_trace_references(frames):
@@ -104,6 +139,9 @@ def check_trace_references(frames):
                 for key in ('frame', 'input', 'source_from', 'manifest'):
                     if key in step:
                         assert step[key] in frames or (key == 'frame' and step[key] in invalid)
+                assert set(step.get('inputs', ())) <= frames.keys()
+                if 'damage' in step and 'source_from' in step['damage']:
+                    assert step['damage']['source_from'] in frames
                 for key in ('frame', 'manifest'):
                     reference = step['expect'].get(key)
                     assert reference is None or reference in frames
@@ -118,7 +156,8 @@ def main():
     check_repair(wire, frames)
     check_scheduling()
     check_checkpoints()
-    check_capacity()
+    check_neighbor_revalidation(wire, frames)
+    check_capacity(frames)
     check_trace_references(frames)
 
 
