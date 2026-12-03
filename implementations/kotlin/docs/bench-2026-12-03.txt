@@ -1,0 +1,28 @@
+# Raw benchmark output, 2026-12-03 (./gradlew bench, -Xmx64m). Host: AMD Ryzen 7 3800XT (16 threads), 31 GiB RAM, SATA SSD ext4, Linux 6.17.0-29-generic, OpenJDK 21.0.13.1.
+# Run 1 (before revalidation line was added)
+primitive (512 MiB in memory, 64 KiB updates): CRC-32C pure Kotlin 1941.9 MiB/s; JDK CRC32C (reference only, not used by library) 28876.2 MiB/s; SHA-256 MessageDigest 1931.4 MiB/s
+file pass 100 MiB, ordinary prepare (CRC list + whole SHA): 752.6 MiB/s, cpu 133 ms
+file pass 100 MiB, recovery list (CRC + per-chunk SHA + whole SHA): 559.2 MiB/s, cpu 178 ms
+transfer 100 MiB file-backed (B=1048576, C=1048540, N=101): wall 2223 ms (45.0 MiB/s), engine-thread cpu 915 ms, frames 110, DATA 102 (includes 1 repair), recovery passes 1, output identical=true, peak heap pools so far 40.5 MiB
+file pass 1024 MiB, ordinary prepare (CRC list + whole SHA): 844.2 MiB/s, cpu 1211 ms
+file pass 1024 MiB, recovery list (CRC + per-chunk SHA + whole SHA): 584.7 MiB/s, cpu 1749 ms
+transfer 1024 MiB file-backed (B=1048576, C=1048540, N=1025): wall 20820 ms (49.2 MiB/s), engine-thread cpu 8589 ms, frames 1034, DATA 1026 (includes 1 repair), recovery passes 1, output identical=true, peak heap pools so far 67.5 MiB
+file pass 4096 MiB, ordinary prepare (CRC list + whole SHA): 677.4 MiB/s, cpu 4840 ms
+file pass 4096 MiB, recovery list (CRC + per-chunk SHA + whole SHA): 591.7 MiB/s, cpu 6906 ms
+transfer 4096 MiB file-backed (B=1048576, C=1048540, N=4097): wall 110139 ms (37.2 MiB/s), engine-thread cpu 33583 ms, frames 4106, DATA 4098 (includes 1 repair), recovery passes 1, output identical=true, peak heap pools so far 67.5 MiB
+process peak RSS (VmHWM): 167 MiB, peak heap pools: 67.5 MiB
+# Run 2
+primitive (512 MiB in memory, 64 KiB updates): CRC-32C pure Kotlin 1906.9 MiB/s; JDK CRC32C (reference only, not used by library) 28726.1 MiB/s; SHA-256 MessageDigest 1936.9 MiB/s
+file pass 100 MiB, restore revalidation readback (CRC only, D2R-12): 1322.5 MiB/s, cpu 76 ms
+file pass 100 MiB, ordinary prepare (CRC list + whole SHA): 822.7 MiB/s, cpu 121 ms
+file pass 100 MiB, recovery list (CRC + per-chunk SHA + whole SHA): 564.0 MiB/s, cpu 177 ms
+transfer 100 MiB file-backed (B=1048576, C=1048540, N=101): wall 9409 ms (10.6 MiB/s), engine-thread cpu 905 ms, frames 110, DATA 102 (includes 1 repair), recovery passes 1, output identical=true, peak heap pools so far 40.5 MiB
+file pass 1024 MiB, restore revalidation readback (CRC only, D2R-12): 1612.5 MiB/s, cpu 634 ms
+file pass 1024 MiB, ordinary prepare (CRC list + whole SHA): 863.9 MiB/s, cpu 1185 ms
+file pass 1024 MiB, recovery list (CRC + per-chunk SHA + whole SHA): 615.5 MiB/s, cpu 1663 ms
+transfer 1024 MiB file-backed (B=1048576, C=1048540, N=1025): wall 30525 ms (33.5 MiB/s), engine-thread cpu 8217 ms, frames 1034, DATA 1026 (includes 1 repair), recovery passes 1, output identical=true, peak heap pools so far 66.7 MiB
+file pass 4096 MiB, restore revalidation readback (CRC only, D2R-12): 664.8 MiB/s, cpu 2776 ms
+file pass 4096 MiB, ordinary prepare (CRC list + whole SHA): 872.2 MiB/s, cpu 4695 ms
+file pass 4096 MiB, recovery list (CRC + per-chunk SHA + whole SHA): 637.2 MiB/s, cpu 6425 ms
+transfer 4096 MiB file-backed (B=1048576, C=1048540, N=4097): wall 126899 ms (32.3 MiB/s), engine-thread cpu 33021 ms, frames 4106, DATA 4098 (includes 1 repair), recovery passes 1, output identical=true, peak heap pools so far 66.7 MiB
+process peak RSS (VmHWM): 175 MiB, peak heap pools: 66.7 MiB
