@@ -53,12 +53,19 @@ class Reconstruction:
 
     def write_chunk(self, index, data, expected_crc, expected_sha=None, *,
                     is_valid, commit):
-        offset, length = self.layout.span(index)
+        _, length = self.layout.span(index)
         if is_valid(index) or len(data) != length:
             return ChunkCheck.MISMATCH
         result = check_chunk(data, expected_crc, expected_sha)
         if result is ChunkCheck.VALID:
-            self.destination.write(offset, data)
-            self.destination.sync()
-            commit(index)
+            self.store_verified(index, data, commit)
         return result
+
+    def store_verified(self, index, data, commit):
+        """Store the caller-verified bytes of a missing chunk, then publish progress."""
+        offset, length = self.layout.span(index)
+        if len(data) != length:
+            raise ValueError("wrong chunk length")
+        self.destination.write(offset, data)
+        self.destination.sync()
+        commit(index)

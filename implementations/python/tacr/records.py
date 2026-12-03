@@ -62,6 +62,9 @@ class MemoryStore:
         self._sources = {}
         self._destinations = {}
 
+    def check_limits(self, limits):
+        pass
+
     def load(self):
         return dict(self._records)
 
@@ -80,6 +83,10 @@ class MemoryStore:
 
     def save(self, key, record):
         self._records[key] = record
+
+    def seal_and_save(self, key, record, destination):
+        destination.seal()
+        self.save(key, record)
 
     def source(self, record):
         return self._sources[record.binding]

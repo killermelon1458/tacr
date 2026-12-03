@@ -108,3 +108,65 @@ class MemoryDestination:
 
     def seal(self) -> None:
         self._sealed = True
+
+
+class FileSource:
+    """Application-owned immutable regular file with a persistent identity."""
+
+    def __init__(self, path):
+        import os
+        import stat
+
+        self._path = os.path.abspath(os.fsdecode(path))
+        if len(os.fsencode(self._path)) > 4096:
+            raise ValueError("source path exceeds 4096 bytes")
+        metadata = os.stat(self._path)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("source must be a regular file")
+        self._signature = self._identity(metadata)
+
+    @staticmethod
+    def _identity(metadata):
+        return (metadata.st_dev, metadata.st_ino, metadata.st_size,
+                metadata.st_mtime_ns, metadata.st_ctime_ns)
+
+    @property
+    def binding(self):
+        return self._path, self._signature
+
+    @classmethod
+    def reopen(cls, path, signature):
+        source = object.__new__(cls)
+        source._path = path
+        source._signature = tuple(signature)
+        return source
+
+    def _check(self, metadata):
+        if self._identity(metadata) != self._signature:
+            raise SourceChanged("file source identity changed")
+
+    @property
+    def length(self):
+        import os
+
+        try:
+            self._check(os.stat(self._path))
+        except FileNotFoundError as error:
+            raise RetryableIO("file source is unavailable") from error
+        return self._signature[2]
+
+    def read(self, offset, length):
+        import os
+
+        check_range(self._signature[2], offset, length)
+        try:
+            with open(self._path, "rb", buffering=0) as source:
+                self._check(os.fstat(source.fileno()))
+                source.seek(offset)
+                data = source.read(length)
+                self._check(os.fstat(source.fileno()))
+                if len(data) != length:
+                    raise SourceChanged("file source shortened")
+                return data
+        except FileNotFoundError as error:
+            raise RetryableIO("file source is unavailable") from error

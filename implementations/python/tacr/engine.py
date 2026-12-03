@@ -101,6 +101,7 @@ class _Runtime:
     recovery_requested: bool = False
     revalidating: bool = False
     paused: str | None = None
+    failed_reason: str | None = None
 
 
 def _serialized(method):
@@ -138,6 +139,16 @@ def _id(transfer_id):
         raise ValueError("transfer ID must be 16 immutable bytes")
 
 
+class _VerifiedOutput(ReadView):
+    def __init__(self, source, length, lock):
+        super().__init__(source, 0, length)
+        self._lock = lock
+
+    def read(self, offset, length):
+        with self._lock:
+            return super().read(offset, length)
+
+
 class Engine:
     """One owner per store, with serialized calls and bounded pull/step operations."""
 
@@ -145,6 +156,7 @@ class Engine:
         self._lock = RLock()
         self._store = store if store is not None else MemoryStore()
         self._limits = limits if limits is not None else Limits()
+        self._store.check_limits(self._limits)
         self._id_factory = id_factory
         self._offers = {}
         self._solicit = {}
@@ -169,6 +181,7 @@ class Engine:
 
     @_serialized
     def set_limits(self, limits: Limits):
+        self._store.check_limits(limits)
         self._limits = limits
 
     def _register(self, key, record):
@@ -215,19 +228,24 @@ class Engine:
         self._store.save(key, record)
         rt.record = record
 
-    def _transition(self, key, rt, phase, **changes):
+    def _transition(self, key, rt, phase, *, seal=None, **changes):
         if phase in TERMINAL:
             changes.setdefault("manifest", None)
             changes.setdefault("recovery", None)
             changes.setdefault("valid", 0)
         record = replace(rt.record, phase=phase, revision=rt.record.revision + 1, **changes)
-        self._save(key, rt, record)
+        if seal is None:
+            self._save(key, rt, record)
+        else:
+            self._store.seal_and_save(key, record, seal)
+            rt.record = record
         rt.pending = rt.controls = 0
         rt.job = None
         rt.cache = None
         rt.recovery_requested = False
         rt.revalidating = False
         rt.paused = None
+        rt.failed_reason = None
         if phase in {Phase.FAILED, Phase.ABANDONED, Phase.SENT_COMPLETE}:
             self._cleanup(key, rt)
 
@@ -258,10 +276,8 @@ class Engine:
             self._fail(key, rt, reason)
         except OSError:
             # Checkpoint medium unavailable. Suppress all work until explicit resumption.
-            rt.paused = "io"
-            if writing:
-                rt.revalidating = True
-                rt.job = None
+            rt.paused = "checkpoint"
+            rt.failed_reason = reason
         return reason
 
     @_serialized
@@ -414,9 +430,17 @@ class Engine:
             bit = 1 << index
             if record.valid & bit:
                 return None
-            destination = self._store.destination(record)
-            reconstruction = Reconstruction(record.manifest.layout, destination)
             expected_sha = record.recovery.digest(index) if phase is Phase.REPAIR else None
+            check = check_chunk(data, record.manifest.crc(index), expected_sha)
+            if check is ChunkCheck.INCONSISTENT:
+                self._fail(key, rt, "INTEGRITY_INCONSISTENCY")
+                return "INTEGRITY_INCONSISTENCY"
+            if check is ChunkCheck.MISMATCH:
+                return "chunk_integrity" if expected_sha else "chunk_crc"
+            destination = self._store.destination(record)
+            if destination.length != record.length:
+                raise OSError("destination length changed")
+            reconstruction = Reconstruction(record.manifest.layout, destination)
 
             def commit(_):
                 valid = record.valid | bit
@@ -428,13 +452,7 @@ class Engine:
                 if next_phase is not phase:
                     rt.pending = 0
 
-            check = reconstruction.write_chunk(index, data, record.manifest.crc(index),
-                                               expected_sha, is_valid=lambda _: False, commit=commit)
-            if check is ChunkCheck.INCONSISTENT:
-                self._fail(key, rt, "INTEGRITY_INCONSISTENCY")
-                return "INTEGRITY_INCONSISTENCY"
-            if check is ChunkCheck.MISMATCH:
-                return "chunk_integrity" if expected_sha else "chunk_crc"
+            reconstruction.store_verified(index, data, commit)
         return None
 
     @_serialized
@@ -505,7 +523,7 @@ class Engine:
         rt = self._states.get((context, transfer_id))
         if rt is None or rt.record.phase not in SUCCESS or not rt.record.binding:
             return None
-        return ReadView(self._store.destination(rt.record), 0, rt.record.length)
+        return _VerifiedOutput(self._store.destination(rt.record), rt.record.length, self._lock)
 
     @_serialized
     def resume(self, context, transfer_id):
@@ -516,10 +534,23 @@ class Engine:
             if record.phase not in SUCCESS:
                 self._cleanup(key, rt)
             return
+        if rt.failed_reason is not None:
+            try:
+                self._fail(key, rt, rt.failed_reason)
+            except OSError:
+                pass
+            return
         if not self._has_capacity(context, record, replacing=key):
             rt.paused = "resources"
             return
         rt.paused = None
+        if record.sender:
+            try:
+                if self._store.source(record).length != record.length:
+                    raise SourceChanged("source length")
+            except OSError as error:
+                self._on_io(key, rt, error)
+                return
         if record.phase is Phase.OFFERED:
             rt.controls |= _flag(Kind.MANIFEST)
 
@@ -723,8 +754,7 @@ class Engine:
         if digest is None:
             return
         if digest == record.digest:
-            destination.seal()
-            self._transition(key, rt, Phase.VERIFIED)
+            self._transition(key, rt, Phase.VERIFIED, seal=destination)
             rt.controls |= _flag(Kind.COMPLETE)
         elif record.phase is Phase.VERIFY_NORMAL:
             self._transition(key, rt, Phase.WAIT_RECOVERY)
