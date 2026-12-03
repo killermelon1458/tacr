@@ -1,7 +1,8 @@
 # TACR V1 for Python
 
 This library implements TACR V1 Draft 2 as reviewed at
-`0afdc1ff9bf2928e71a0708ace9517a31080f35f`. The application supplies message
+`0afdc1ff9bf2928e71a0708ace9517a31080f35f`, and conforms to the text-only
+M6 clarifications in `cbd975a`. The application supplies message
 delivery, routing, admission, scheduling, deadlines and any security it
 requires. The package has no third-party runtime dependencies.
 
@@ -24,13 +25,15 @@ python3 -m pip install tacr-0.1.0a1-py3-none-any.whl   # from a local wheel
 python3 -m pip install ./implementations/python         # or from a checkout
 ```
 
-Build from a clean checkout with setuptools 61 or later. The wheel is
-byte-reproducible when `SOURCE_DATE_EPOCH` is set; the sdist is not
-byte-reproducible because it records file modification times.
+Build from a clean export with setuptools 61 or later. The wheel is
+byte-reproducible for a fixed `SOURCE_DATE_EPOCH`; the 0.1.0a1 release
+artifacts use `1796342400`. The sdist records file modification times, so
+its digest is only stable when built from a `git archive` export.
 
 ```sh
-cd implementations/python
-SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 -c \
+mkdir /tmp/tacr-src && git archive HEAD implementations/python | tar -x -C /tmp/tacr-src
+cd /tmp/tacr-src/implementations/python
+SOURCE_DATE_EPOCH=1796342400 python3 -c \
   "from setuptools import build_meta as b; b.build_wheel('dist'); b.build_sdist('dist')"
 ```
 
