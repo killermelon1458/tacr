@@ -432,6 +432,7 @@ def additional(new_case):
             assert sender.pull() is None
             assert receiver.request("IN", CONTEXT, "not valid Base64")[0] == "ERR"
             assert receiver.request("ARM", "UNKNOWN_CUT")[0] == "ERR"
+            assert receiver.request("STATUS", CONTEXT)[0] == "ERR"
             receiver.receive(VECTORS["data_0"])
             assert receiver.status(identity) is None
             assert_empty_output(receiver, identity)

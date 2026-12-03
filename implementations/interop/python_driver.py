@@ -12,6 +12,13 @@ from tacr import Engine, FileSource, Limits, Phase, TransferError
 from tacr.sqlite_store import SQLiteStore
 from tacr.wire import indexes
 
+_ARITY = {
+    "SEND": 5, "IN": 2, "ACCEPT": 2, "REJECT": 1, "STEP": 0, "PULL": 1,
+    "LIMITS": 2, "CLOSE": 0, "STATUS": 2, "MISSING": 2, "RETRY": 3,
+    "OUTPUT": 3, "PURGE": 2, "DAMAGE": 4, "PASSES": 2, "PENDING": 2,
+    "SOLICIT": 2, "RESUME": 2, "CANCEL": 2, "EXPIRE": 2,
+}
+
 
 class FaultStore(SQLiteStore):
     """Inject only the explicitly requested durable cut or storage fault."""
@@ -57,12 +64,17 @@ class Driver:
 
     @staticmethod
     def key(context, identifier):
-        return context, bytes.fromhex(identifier)
+        raw = bytes.fromhex(identifier)
+        if len(identifier) != 32 or len(raw) != 16:
+            raise ValueError("invalid transfer ID")
+        return context, raw
 
     def operation(self, operation, args):
+        if operation != "ARM" and _ARITY.get(operation) != len(args):
+            raise ValueError("unknown operation or invalid field count")
         if operation == "SEND":
             context, identifier, source, size, budget = args
-            self.send_id = bytes.fromhex(identifier)
+            _, self.send_id = self.key(context, identifier)
             return (self.engine.create_send(context, FileSource(self.root / "source" / source),
                                             int(size), int(budget)).hex(),)
         if operation == "IN":
