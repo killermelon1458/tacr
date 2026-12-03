@@ -117,3 +117,35 @@ The independent implementation baselines are Python `c317bd2` and Kotlin
 K-01 through K-03 originated in Claude's Kotlin independent qualification
 issue submission for `7e27563`. M6-K-IMPL-01 originated in Codex's
 adversarial Kotlin review during interoperability work.
+
+## M6 closeout dispositions
+
+Recorded 2026-12-03 by the primary maintainer (Claude, successor to Codex as
+M6 coordinator) after the final pinned qualification: Python `969d43d`,
+Kotlin `32d9c04`, spec `0afdc1f` (see
+`implementations/interop/QUALIFICATION.md`, "Final pinned M6
+qualification"). The table above is the M6 triage; this table supersedes its
+"Open" statuses. Text-only normative clarifications were committed in
+`cbd975a` after focused review by the Kotlin maintainer (coordination
+M6-UPDATE-05). No frame bytes, fixtures, vectors or capacity changed.
+
+| ID | Source | Classification | Severity | Validation | Resolution and status | Regression evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| D2R-11 | D2-REVIEW-02 | Normative ambiguity | Low | Both engines drop input to restoring transfers; reproduced in cross-language restart traces | **Resolved by clarification** `cbd975a` (Storage §4): input to a restoring or paused transfer does not change validated state, reply or count as progress; liveness via application retry. | Shared harness restart cases; xharness `collision_dropped` accounting |
+| K-02 | Kotlin M5 issue | Normative ambiguity (with D2R-11) | Low | Kotlin fails a resource-paused receiver on a conflicting known-key MANIFEST; Python discards | **Resolved by clarification** `cbd975a`: a resource-paused receiver MAY classify (including MANIFEST_CONFLICT) or MAY discard. Both wire-invisible. | Kotlin `SchedulingTest` paused-conflict rows; Python engine drop |
+| K-01 / M6-P-01 | Kotlin M5 issue; Kotlin review of Python | Normative ambiguity with liveness impact; Python defect | Medium | Reproduced (Python livelocked: requests whose DATA was always rejected) | **Resolved.** Python fixed `ba3b4dd`; Kotlin already conformed. Normative clarification `cbd975a` (Resource limits). | Python `test_engine` live-cap regression; shared directed pause/resume; Kotlin `SchedulingTest` runtime cap |
+| D2R-12 | D2-REVIEW-02 | Performance concern | Informational | Python reads back all validated chunks on every restart; Kotlin skips after orderly close | **Deferred improvement.** Correctness unaffected; conservative readback preserved. | Restart benchmarks not separately measured |
+| D2R-13 | D2-REVIEW-02 | Documentation issue | Informational | Both check live and retained local IDs across contexts | **Deferred** wording clarification; no behaviour change needed. Random freshness after purge stays probabilistic. | Concurrency and ID-collision tests in both |
+| D2R-14 | D2-REVIEW-02 | Implementation-specific (local diagnostic names) | Informational | Different local names, identical wire behaviour | **Closed as local**; no normative rule needed. | Admission-race fixture |
+| K-03 | Kotlin M5 issue | Implementation-specific limitation (JVM array capacity) | Informational | Confirmed | **Documented limitation**; wire arithmetic separate from native input caps. | Kotlin fixture cap rows |
+| M6-P-03 | Kotlin review of Python | Correctness defect (progress semantics) | Low | Reproduced in both | **Fixed** Python `ba3b4dd`, Kotlin `5ea91cf`. | Restore-invalidation regressions in both |
+| M6-K-IMPL-01 | Codex review of Kotlin | Correctness/robustness defect (unbounded restore reads) | Moderate | Reproduced (4 GiB sparse blob OOM; 32,000→1 quota quarantine; CRC-valid malformed geometry) | **Fixed** Kotlin `dc986be`, `c18d687`, `32d9c04`. | Kotlin `PersistenceTest` bounded/quota/malformed; reproducers pass on final jar at `-Xmx64m` |
+| K-M6-01/02 | Python harness against Kotlin | Kotlin defects (retry during restore; multi-job work call) | Low | Reproduced in fixtures | **Fixed** Kotlin `1124711`. | `PersistenceTest.retryDuringRestoreIsAppliedAfterRevalidation`; repair_checkpoint fixture |
+| M6-H-01…07, M6-P-02, F1–F10 | Harness and supplemental reviews | Test-evidence gaps and driver robustness | Low–Medium | Confirmed | **Closed**; see `implementations/interop/REVIEW_CLAUDE.md`. | Final pinned campaign and xharness 7400–7539 |
+
+No implementation-blocking finding remains open. M6 is complete for the
+tested desktop platform. Remaining before a V1 freeze: owner approval; an
+independent review of the final normative revision including `cbd975a`;
+durability evidence on the storage profiles to be claimed (physical power
+loss is unverified); and Android qualification before claiming Android
+support.
