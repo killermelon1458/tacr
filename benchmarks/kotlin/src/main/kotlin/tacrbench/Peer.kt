@@ -74,6 +74,15 @@ class Link(private val ch: SocketChannel, private val maxFrame: Long) {
 
     fun pushFront(items: List<ByteArray>) = lock.withLock { for (i in items.indices.reversed()) q.addFirst(items[i]) }
 
+    /** TACR frames only: a JSON control record ('{', never the "TACR" magic) ends the batch and is pushed back for the barrier. */
+    fun takeTacr(timeoutMs: Long): List<ByteArray> {
+        val got = take(timeoutMs)
+        val i = got.indexOfFirst { it.isNotEmpty() && it[0] == '{'.code.toByte() }
+        if (i < 0) return got
+        pushFront(got.subList(i, got.size))
+        return got.subList(0, i)
+    }
+
     fun await(timeoutMs: Long) = lock.withLock {
         if (q.isEmpty() && !eof) ready.await(timeoutMs, TimeUnit.MILLISECONDS)
     }
@@ -137,7 +146,7 @@ object Peer {
         val dataDir = File(a.str("data-dir")); val workDir = File(a.str("work-dir"))
         val runId = a.str("run-id"); val out = a.opt("out")
         val retryAfter = a.dbl("retry-after", 10.0)
-        Geometry.valid(l, c, b)?.let { error("invalid layout: $it") }
+        if (engineKind == "tacr") Geometry.valid(l, c, b)?.let { error("invalid layout: $it") }
         val reps = a.long("reps", 1).toInt(); val warm = a.long("warmup", 0).toInt()
         val limits = limitsFor(l, c, b)
         val ch = Link.open(a.opt("listen"), a.opt("connect"), a.dbl("accept-timeout", 120.0))
@@ -219,7 +228,7 @@ object Peer {
         val tOffer = now()
         var last = now(); var retries = 0
         while (true) {
-            val got = link.take(0)
+            val got = link.takeTacr(0)
             for (f in got) { rx.add(f); s.receive(f) }
             var produced = 0
             while (true) { val f = s.poll() ?: break; tx.add(f); link.queue(f); produced++ }
@@ -252,7 +261,7 @@ object Peer {
         var tFirst = 0L
         var last = now(); var retries = 0
         while (true) {
-            val got = link.take(if (r.key == null) 50 else 0)
+            val got = link.takeTacr(if (r.key == null) 50 else 0)
             for (f in got) {
                 if (rx.add(f) == 3 && tFirst == 0L) tFirst = now()
                 r.receive(f)

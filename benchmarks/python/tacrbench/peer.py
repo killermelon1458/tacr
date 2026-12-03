@@ -180,6 +180,18 @@ def hello(link: Link, mine: dict) -> dict:
     raise SystemExit("hello timeout")
 
 
+def take_tacr(link, timeout):
+    """Take TACR frames only. A JSON control record (barrier) ends the batch and is pushed back for barrier();
+    TACR frames start with the "TACR" magic, so a leading '{' cannot be a TACR frame."""
+    got = link.take(timeout)
+    for i, f in enumerate(got):
+        if f[:1] == b"{":
+            with link.cv:
+                link.q.extendleft(reversed(got[i:]))
+            return got[:i]
+    return got
+
+
 # ------------------------------------------------------------------------- TACR roles
 
 def run_sender(a, link, stats_tx, stats_rx):
@@ -206,7 +218,7 @@ def run_sender(a, link, stats_tx, stats_rx):
     last_progress = T()
     retries = 0
     while True:
-        got = link.take(0.0)
+        got = take_tacr(link, 0.0)
         for f in got:
             stats_rx.add(f)
             ep.receive(f)
@@ -264,7 +276,7 @@ def run_receiver(a, link, stats_tx, stats_rx):
     retries = 0
     last_progress = T()
     while True:
-        got = link.take(0.05 if t_offer is None else 0.0)
+        got = take_tacr(link, 0.05 if t_offer is None else 0.0)
         for f in got:
             t = stats_rx.add(f)
             if t == 3:
@@ -396,7 +408,7 @@ def main():
     ap.add_argument("--tag", action="append", default=[], help="key=value recorded in the result")
     a = ap.parse_args()
     ok, why = common.valid_layout(a.length, a.chunk, a.budget)
-    if not ok:
+    if not ok and a.engine == "tacr":  # the null adapter stream carries no TACR layout
         raise SystemExit(f"invalid layout: {why}")
     if a.role == "sender" and a.engine == "tacr":
         common.ensure_object(a.data_dir, a.length)

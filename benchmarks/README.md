@@ -1,0 +1,74 @@
+# TACR performance benchmarks
+
+Benchmark tooling and results for the published **0.1.0-alpha.2** libraries. This directory is
+**not** normative qualification evidence and not part of either library: it uses only the public
+Python and Kotlin APIs, measures them under defined workloads, and records the environment.
+The findings are in [REPORT.md](REPORT.md).
+
+| Path | Contents |
+| --- | --- |
+| `python/bench.py`, `python/tacrbench/` | Python runners: `inproc` (two engines, one process), `peer` (one endpoint over a socket), `null` (adapter ceiling), `objgen` |
+| `kotlin/` | Standalone Gradle project consuming the published `tacr:tacr-kotlin:0.1.0-alpha.2` Maven repository; same commands |
+| `run/orchestrate.py` | Launches runs locally or over SSH, merges sender/receiver records, appends JSON lines with provenance |
+| `run/suites.py`, `run/suite_syncs.py`, `run/suite_network.py` | Benchmark suites (resumable) |
+| `run/sync_remote.sh` | Copies tooling and the built Kotlin distribution to a second host |
+| `tools/arqs_capacity.py`, `tools/arqs_crosscheck.py` | ARQS/E2EE packet-size derivation and its cross-check |
+| `tools/storage_baseline.py`, `tools/sysmon.py` | Storage baselines; `/proc` system sampler |
+| `tools/gateway_install_deps.sh` | Optional `sudo` script for permanent dev/bench dependencies on the second machine |
+| `results/` | Raw machine-readable results (`*.jsonl`), logs, storage baselines, network baselines |
+| `report/analyze.py` | Builds `report/summary.json`, `report/tables.md`, `report/figures/*.png` |
+
+## Artifacts under test
+
+* Python wheel `tacr-0.1.0a2-py3-none-any.whl`, SHA-256 `8dc81df58f87668b66e77cd1be51808c8e1115f48d4a0dfd3a6c2f9474504c54`,
+  installed into a private venv (`~/tacr-bench/venv`). Every Python record carries the hash of the imported `tacr`
+  source tree (`096ef3a7…` on both hosts).
+* Kotlin jar `tacr-kotlin-0.1.0-alpha.2.jar`, SHA-256 `88d6bc2d36958df667860e198ed2e2d84833a9c68b73dfa3f0fefd7a40546e73`,
+  resolved unmodified from the published Maven repository into `kotlin/build/install/tacr-bench/lib/`. Every
+  Kotlin record carries the SHA-256 of the jar actually on the classpath.
+
+## Setup (per host)
+
+```sh
+mkdir -p ~/tacr-bench && python3 -m venv ~/tacr-bench/venv
+~/tacr-bench/venv/bin/pip install --no-index --no-deps tacr-0.1.0a2-py3-none-any.whl
+# (no pip/ensurepip: `python3 -m venv --without-pip` and unzip the pure-Python wheel into site-packages)
+cd benchmarks/kotlin && ../../implementations/kotlin/gradlew --offline installDist   # JDK 21
+```
+
+Objects are deterministic (`python/tacrbench/common.py`: SplitMix64 base block of 1,048,583 bytes, tiled),
+generated once per size into `~/tacr-bench/data/objects/` with an SHA-256 sidecar. Work directories under
+`~/tacr-bench/work/` are deleted after every repetition.
+
+## Running
+
+```sh
+python3 run/suites.py capacity_table fixed_budget representative adapter_null cross_local large
+python3 run/suite_syncs.py                         # strace-instrumented sync counts (excluded from timing)
+python3 tools/storage_baseline.py --dir ~/tacr-bench
+python3 run/suite_network.py paths iperf null tacr tailscale   # needs host "gateway" over SSH
+python3 report/analyze.py
+```
+
+Single runs, e.g.:
+
+```sh
+# in-process, Kotlin, durable, cold source cache
+java -Xmx3g -cp 'kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc \
+  --length 16777216 --chunk 65536 --budget 65572 --storage durable --cache cold --reps 5 --warmup 2 \
+  --data-dir ~/tacr-bench/data --work-dir ~/tacr-bench/work
+# two machines: receiver listens on its own LAN address, sender connects
+python bench.py peer --role receiver --listen 192.168.1.52:47410 --length 1073741824 --chunk 1048576 \
+  --budget 1048612 --storage memory --run-id demo --reps 3 --warmup 1 --data-dir ~/tacr-bench/data --work-dir ~/tacr-bench/work
+java ... tacrbench.MainKt peer --role sender --connect 192.168.1.52:47410 ...same geometry and --run-id...
+```
+
+The two endpoints exchange one JSON hello record (geometry, run id, repetition counts must match), then only
+TACR frames, each as `u32 big-endian length || frame`. After every repetition both sides exchange a barrier
+record. `--engine null` replaces TACR with a synthetic stream of identically sized records to measure the
+adapter's own ceiling.
+
+## What every measured transfer checks
+
+Receiver `CONFIRMED`, sender `SENT_COMPLETE`, and the SHA-256 of the receiver's verified output equal to the
+generator's digest. The orchestrator refuses to record a two-process run that fails any of these.

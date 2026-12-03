@@ -101,6 +101,16 @@ def _log(suite, text):
         f.write(text if text.endswith("\n") else text + "\n")
 
 
+_OBJECTS = set()
+
+
+def ensure_object(host, L):
+    """Generate the deterministic object file on the host once (outside any timing)."""
+    if (host.name, L) not in _OBJECTS:
+        subprocess.run(host.argv("python", ["objgen", host.data, str(L)]), check=True, capture_output=True, timeout=3600)
+        _OBJECTS.add((host.name, L))
+
+
 def inproc(host, impl, L, C, B, storage="memory", cache="warm", reps=3, warmup=None, suite="adhoc",
            timeout=7200, tags=None):
     if warmup is None:
@@ -109,6 +119,7 @@ def inproc(host, impl, L, C, B, storage="memory", cache="warm", reps=3, warmup=N
             "--cache", cache, "--reps", str(reps), "--warmup", str(warmup), "--data-dir", host.data,
             "--work-dir", host.work, "--suite", suite]
     argv = host.argv(impl, args)
+    ensure_object(host, L)
     t0 = time.time()
     p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
     _log(suite, f"$ {shlex.join(argv)}\n{p.stderr}")
@@ -137,6 +148,8 @@ def pair(s_host, s_impl, r_host, r_impl, listen, connect, L, C, B, storage="memo
              "--data-dir", r_host.data, "--work-dir", r_host.work, *common]
     sargs = ["peer", "--role", "sender", "--engine", engine, "--connect", connect,
              "--data-dir", s_host.data, "--work-dir", s_host.work, *common]
+    if engine == "tacr":
+        ensure_object(s_host, L)
     rargv, sargv = [*r_wrap, *r_host.argv(r_impl, rargs)], [*s_wrap, *s_host.argv(s_impl, sargs)]
     t0 = time.time()
     rp = subprocess.Popen(rargv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -144,12 +157,20 @@ def pair(s_host, s_impl, r_host, r_impl, listen, connect, L, C, B, storage="memo
     sp = subprocess.Popen(sargv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     outs = {}
 
+    procs = {"r": rp, "s": sp}
+
     def collect(name, proc):
         try:
             outs[name] = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
             outs[name] = proc.communicate()
+        if proc.returncode:  # a failed side can never complete the transfer: stop its peer after a short grace
+            other = procs["s" if name == "r" else "r"]
+            try:
+                other.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                other.terminate()
     th = [threading.Thread(target=collect, args=("r", rp)), threading.Thread(target=collect, args=("s", sp))]
     for t in th:
         t.start()
