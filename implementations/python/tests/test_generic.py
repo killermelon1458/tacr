@@ -1,14 +1,11 @@
-import json
 import random
 import unittest
-from pathlib import Path
 
 from tacr.chunks import Layout
 from tacr.integrity import crc32c, sha256
 from tacr.reconstruction import ChunkCheck, ObjectHash, Reconstruction
 from tacr.storage import BytesSource, MemoryDestination, ReadView, WriteView, read_exact
 
-FIXTURES = Path(__file__).resolve().parents[3] / "spec/v1/test-vectors"
 
 
 class GenericTests(unittest.TestCase):
