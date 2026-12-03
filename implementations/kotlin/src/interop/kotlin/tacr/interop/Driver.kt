@@ -170,6 +170,12 @@ internal class Driver(root: File, frameCap: Long, maxObject: Long?) {
             emptyList()
         }
         "OUTPUT" -> output(key(a), a[2])
+        // Completed full recovery-generation passes for a sender in this incarnation (public status field).
+        "PASSES" -> {
+            val st = engine.status(key(a)) ?: refuse("NOT_FOUND", "passes")
+            if (st.role != Role.SENDER) refuse("WRONG_STATE", "passes: not a sender")
+            listOf(st.completedRecoveryPasses.toString())
+        }
         "LIMITS" -> {
             limits = limits.copy(maxFrameBytes = a[0].toLong(), maxObjectLength = a[1].toLong())
             engine.updateLimits(limits)

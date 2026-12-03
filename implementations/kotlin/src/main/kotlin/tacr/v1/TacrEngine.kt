@@ -1257,7 +1257,7 @@ public class TacrEngine private constructor(
      */
     private fun load(sk: String, uncertain: Boolean, events: MutableList<TacrEvent>): Transfer? {
         val names = try { store.names(sk) } catch (e: IOException) { return quarantine(sk, "unreadable: ${e.message}", null) }
-        val sBytes = try { store.read(sk, "s") } catch (e: IOException) { return quarantine(sk, "unreadable: ${e.message}", null) }
+        val sBytes = try { store.read(sk, "s", StateRecord.maxEncodedSize(limits.maxChunks)) } catch (e: IOException) { return quarantine(sk, "unreadable: ${e.message}", null) }
         if (sBytes == null) {
             // Staging that never became observable: reconcile by removal.
             try {
@@ -1284,7 +1284,9 @@ public class TacrEngine private constructor(
         t.validated = rec.validated
         try {
             if (rec.manifestBinding != null) {
-                val mb = store.read(sk, "m") ?: return quarantine(sk, "missing manifest blob", key)
+                // A retained manifest is one frame of at most its own B.
+                val mb = store.read(sk, "m", minOf(rec.budget, Int.MAX_VALUE - 8L).toInt())
+                    ?: return quarantine(sk, "missing manifest blob", key)
                 if (!Sha256.of(mb).contentEquals(rec.manifestBinding)) return quarantine(sk, "manifest binding mismatch", key)
                 val m = Manifest.fromRetained(mb) ?: return quarantine(sk, "invalid retained manifest", key)
                 if (m.transferId != key.transferId || m.length != rec.length || m.chunkSize != rec.chunkSize ||
@@ -1294,7 +1296,10 @@ public class TacrEngine private constructor(
                 t.manifestBinding = rec.manifestBinding
             } else if ("m" in names) store.delete(sk, "m")
             if (rec.recoveryBinding != null) {
-                val rb = store.read(sk, "r") ?: return quarantine(sk, "missing recovery blob", key)
+                // The recovery list is exactly 32 octets per chunk.
+                val n = if (rec.chunkSize > 0) Capacity.chunkCount(rec.length, rec.chunkSize) else -1L
+                if (n < 0 || 32 * n > Int.MAX_VALUE - 8) return quarantine(sk, "recovery list size", key)
+                val rb = store.read(sk, "r", (32 * n).toInt()) ?: return quarantine(sk, "missing recovery blob", key)
                 if (!Sha256.of(rb).contentEquals(rec.recoveryBinding)) return quarantine(sk, "recovery binding mismatch", key)
                 t.recoveryList = rb
                 t.recoveryBinding = rec.recoveryBinding

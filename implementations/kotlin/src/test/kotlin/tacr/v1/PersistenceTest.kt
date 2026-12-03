@@ -407,4 +407,37 @@ class PersistenceTest {
         assertEquals(listOf(0, 1), ep.engine.missing(k).toList(), "selection reflects the revalidated V")
         assertThrows(IllegalArgumentException::class.java) { ep.engine.retry(k, listOf(99)) }
     }
+
+    /** M6-K-IMPL-01 (Codex review): oversized local metadata is refused before allocation. */
+    @Test
+    fun oversizedStateBlobAndMarkerAreBoundedOnRestore() {
+        val dir = Files.createTempDirectory("tacr-oversize").toFile()
+        try {
+            val stateDir = File(dir, "state")
+            val good = TransferKey("ctx", TransferId(ByteArray(16) { 1 }))
+            val bad = TransferKey("ctx", TransferId(ByteArray(16) { 2 }))
+            run {
+                // One legitimate retained record, then a clean close.
+                val src = File(dir, "src").apply { mkdirs() }
+                File(src, "a.bin").writeBytes(ByteArray(1000) { it.toByte() })
+                val e = TacrEngine.open(FileStateStore(stateDir), DirectoryStorage(src, File(dir, "dst")))
+                assertTrue(e.send("ctx", "a.bin", 100, 4096, good.transferId) is SendResult.Created)
+                while (e.work().moreWork) {}
+                e.close()
+            }
+            // A 4 GiB sparse state blob under a well-formed key, and a 4 GiB sparse marker.
+            val badDir = File(stateDir, Keys.storeKey(bad)).apply { mkdirs() }
+            java.io.RandomAccessFile(File(badDir, "s"), "rw").use { it.setLength(4L shl 30) }
+            java.io.RandomAccessFile(File(stateDir, "SESSION"), "rw").use { it.setLength(4L shl 30) }
+            val store = FileStateStore(stateDir)
+            assertThrows(tacr.store.BlobTooLargeException::class.java) { store.read(Keys.storeKey(bad), "s", 1 shl 20) }
+            val e = TacrEngine.open(store, DirectoryStorage(File(dir, "src"), File(dir, "dst")))
+            assertFalse(e.previousSessionClean, "oversized marker counts as unclean")
+            assertTrue(e.quarantined().containsKey(Keys.storeKey(bad)), "oversized record fails closed")
+            assertEquals(Phase.OFFERED, e.status(good)!!.phase, "legitimate record still restores")
+            e.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

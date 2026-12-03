@@ -3,6 +3,7 @@ package tacr.store
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 
 /**
  * Durable, per-key store of small named blobs. Each [write] and [delete] is
@@ -16,6 +17,18 @@ public interface StateStore {
 
     @Throws(IOException::class)
     public fun read(key: String, name: String): ByteArray?
+
+    /**
+     * Bounded read: throws [BlobTooLargeException] instead of returning (or
+     * allocating) more than [maxBytes] bytes. Stores backed by untrusted media
+     * must override this to check the size before allocating.
+     */
+    @Throws(IOException::class)
+    public fun read(key: String, name: String, maxBytes: Int): ByteArray? {
+        val b = read(key, name) ?: return null
+        if (b.size > maxBytes) throw BlobTooLargeException("$key/$name exceeds $maxBytes bytes")
+        return b
+    }
 
     @Throws(IOException::class)
     public fun write(key: String, name: String, data: ByteArray)
@@ -38,6 +51,9 @@ public interface StateStore {
     @Throws(IOException::class)
     public fun endSession()
 }
+
+/** A stored blob is larger than the reader's bound (treated as corrupt local metadata). */
+public class BlobTooLargeException(message: String) : IOException(message)
 
 /** In-memory store for tests and non-persistent use. It survives an engine "restart" only within one process. */
 public class MemoryStateStore : StateStore {
@@ -128,6 +144,15 @@ public class FileStateStore(private val root: File) : StateStore {
         return if (f.isFile) f.readBytes() else null
     }
 
+    /** Checks the length before allocating and never reads more than [maxBytes] + 1 bytes. */
+    @Synchronized override fun read(key: String, name: String, maxBytes: Int): ByteArray? {
+        checkName(name)
+        require(maxBytes >= 0)
+        val f = File(dir(key), name)
+        if (!f.isFile) return null
+        return boundedRead(f, maxBytes) ?: throw BlobTooLargeException("$key/$name exceeds $maxBytes bytes")
+    }
+
     @Synchronized override fun write(key: String, name: String, data: ByteArray) {
         checkName(name)
         val d = dir(key)
@@ -166,7 +191,9 @@ public class FileStateStore(private val root: File) : StateStore {
     @Synchronized override fun beginSession(): Boolean {
         val marker = File(root, SESSION)
         // A missing marker is clean only for an empty store; a damaged marker is unclean.
-        val clean = if (!marker.exists()) keys().isEmpty() else marker.readText() == "clean"
+        // An oversized marker is damaged: it is never read in full.
+        val clean = if (!marker.exists()) keys().isEmpty() else
+            boundedRead(marker, 16)?.let { String(it, Charsets.US_ASCII) == "clean" } ?: false
         writeMarker("open")
         return clean
     }
@@ -180,6 +207,26 @@ public class FileStateStore(private val root: File) : StateStore {
         FileOutputStream(tmp).use { it.write(text.toByteArray()); it.flush(); it.fd.sync() }
         if (!tmp.renameTo(File(root, SESSION))) throw IOException("rename failed in $root")
         DirSync.sync(root)
+    }
+
+    /**
+     * Reads a whole file of at most [maxBytes] bytes, or returns null if it is
+     * larger, including when it grows between the length check and the read.
+     */
+    private fun boundedRead(f: File, maxBytes: Int): ByteArray? {
+        RandomAccessFile(f, "r").use { raf ->
+            val len = raf.length()
+            if (len > maxBytes) return null
+            val buf = ByteArray(len.toInt())
+            var n = 0
+            while (n < buf.size) {
+                val r = raf.read(buf, n, buf.size - n)
+                if (r < 0) throw IOException("${f.name} shrank during read")
+                n += r
+            }
+            if (raf.read() >= 0) return null // grew after the length check
+            return buf
+        }
     }
 
     private companion object {

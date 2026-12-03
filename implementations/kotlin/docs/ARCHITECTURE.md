@@ -69,6 +69,11 @@ Rules:
 
 - Each blob write is atomic. `FileStateStore` writes a temp file, fsyncs it,
   renames it into place and fsyncs the directory.
+- Restore reads are bounded before allocation: `s` by the largest record for
+  the configured chunk limit, `m` by the record's own B, `r` by exactly 32·N.
+  An oversized blob is quarantined; an oversized session marker counts as
+  unclean. Lowering `maxChunks` below an existing record's N therefore
+  quarantines that record on the next open.
 - A blob is meaningful only once `s` binds it by hash. Restore deletes unbound
   blobs as orphans.
 - A record whose bytes, bindings or cross-field consistency fail to validate is

@@ -70,6 +70,12 @@ internal class StateRecord(
         const val MAX_STRING = 1024
         private const val MAX_BITS = Int.MAX_VALUE.toLong()
 
+        /** Fixed fields, three strings at their maximum, four optional digests and the trailer. */
+        private const val MAX_FIXED = 4 + 4 + 3 * (2 + MAX_STRING) + 16 + 3 * 8 + 4 * 33 + 1 + 8 + 4
+
+        /** Largest encoding for a record of at most [maxChunks] chunks (bound for restore reads). */
+        fun maxEncodedSize(maxChunks: Int): Int = MAX_FIXED + ((maxOf(0, maxChunks).toLong() + 7) / 8).toInt()
+
         private fun str(out: ByteArrayOutputStream, s: String) {
             val b = s.toByteArray(Charsets.UTF_8)
             require(b.size <= MAX_STRING)
