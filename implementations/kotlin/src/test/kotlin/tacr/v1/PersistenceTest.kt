@@ -455,4 +455,50 @@ class PersistenceTest {
         assertEquals(listOf(0), ep.engine.missing(k).toList())
         assertEquals(seq, st.progressSequence, "clear is not forward progress")
     }
+
+    /**
+     * M6 (Codex, follow-up to M6-K-IMPL-01): restore under decreased quotas pauses for
+     * resources and preserves the record (RESOURCE_LIMITS). It never quarantines a valid one.
+     */
+    @Test
+    fun restoreUnderSmallerChunkLimitPausesInsteadOfQuarantine() {
+        val dir = Files.createTempDirectory("tacr-quota").toFile()
+        try {
+            val src = File(dir, "src").apply { mkdirs() }
+            File(src, "a.bin").writeBytes(ByteArray(32_000) { (it * 7).toByte() })
+            val budget = 64L + 32 * 32_000 // recovery list fits exactly: B = 1,024,064
+            val tx = TacrEngine.open(MemoryStateStore(), DirectoryStorage(src))
+            val key = (tx.send("ctx", "a.bin", 1, budget) as SendResult.Created).key
+            while (tx.work().moreWork) {}
+            val manifest = tx.poll("ctx")!!.frame
+            val rxState = File(dir, "rx")
+            val rxStorage = { DirectoryStorage(src, File(dir, "dst")) }
+            run {
+                val rx = TacrEngine.open(FileStateStore(rxState), rxStorage())
+                val offer = (rx.receive("ctx", manifest).events.single() as TacrEvent.OfferReceived).offer
+                assertTrue(rx.accept(offer, "out.bin") is AcceptResult.Accepted)
+                rx.close()
+            }
+            val small = EngineLimits(maxChunks = 1)
+            val rx = TacrEngine.open(FileStateStore(rxState), rxStorage(), small)
+            assertTrue(rx.quarantined().isEmpty(), "valid record must not be quarantined: ${rx.quarantined()}")
+            val st = rx.status(key)!!
+            assertEquals(PauseCause.RESOURCES, st.paused)
+            assertEquals(Phase.RECEIVING, st.phase)
+            assertEquals(32_000, st.chunkCount, "geometry unchanged")
+            assertFalse(rx.resume(key), "still exceeds limits")
+            rx.updateLimits(EngineLimits())
+            assertTrue(rx.resume(key))
+            assertEquals(32_000, rx.missing(key).size)
+            rx.close()
+            // Lowering limits at runtime pauses too (same rule as restore).
+            val rx2 = TacrEngine.open(FileStateStore(rxState), rxStorage())
+            assertNull(rx2.status(key)!!.paused)
+            rx2.updateLimits(small)
+            assertEquals(PauseCause.RESOURCES, rx2.status(key)!!.paused)
+            rx2.close()
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

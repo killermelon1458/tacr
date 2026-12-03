@@ -67,7 +67,10 @@ internal class Driver(root: File, frameCap: Long, maxObject: Long?) {
     private val resolver: DirectoryStorage
     private var limits: EngineLimits
     private val engine: TacrEngine
-    /** Offer handles of this incarnation; never reused within the process. */
+    /**
+     * Offer handles of this incarnation, never reused within the process. Retired
+     * handles stay mapped so a stale ACCEPT/REJECT reaches the engine's own check.
+     */
     private val offers = HashMap<String, PendingOffer>()
     private var handleCount = 0L
     /** REQUEST_MANIFEST frames from SOLICIT (the engine keeps no state for solicitations). */
@@ -123,7 +126,7 @@ internal class Driver(root: File, frameCap: Long, maxObject: Long?) {
             listOf(handle, diagnostic)
         }
         "ACCEPT" -> {
-            val o = offers.remove(a[0]) ?: refuse("STALE_OFFER", "unknown handle")
+            val o = offers[a[0]] ?: refuse("STALE_OFFER", "unknown handle")
             // Policy-free admission: the harness requests data explicitly (RETRY), as with Python.
             when (val r = engine.accept(o, a[1], requestMissing = false)) {
                 is AcceptResult.Accepted -> emptyList()
@@ -131,7 +134,7 @@ internal class Driver(root: File, frameCap: Long, maxObject: Long?) {
             }
         }
         "REJECT" -> {
-            val o = offers.remove(a[0]) ?: refuse("STALE_OFFER", "unknown handle")
+            val o = offers[a[0]] ?: refuse("STALE_OFFER", "unknown handle")
             if (!engine.reject(o)) refuse("STALE_OFFER", "retired")
             emptyList()
         }
@@ -170,6 +173,12 @@ internal class Driver(root: File, frameCap: Long, maxObject: Long?) {
             emptyList()
         }
         "OUTPUT" -> output(key(a), a[2])
+        // Sender's currently eligible DATA bitmap (test-only observation, no handoff).
+        "PENDING" -> {
+            val st = engine.status(key(a)) ?: refuse("NOT_FOUND", "pending")
+            if (st.role != Role.SENDER || st.phase != Phase.OFFERED) refuse("WRONG_STATE", "pending")
+            listOf(engine.pendingData(key(a)).joinToString(",").ifEmpty { "-" })
+        }
         // Completed full recovery-generation passes for a sender in this incarnation (public status field).
         "PASSES" -> {
             val st = engine.status(key(a)) ?: refuse("NOT_FOUND", "passes")

@@ -73,8 +73,15 @@ internal class StateRecord(
         /** Fixed fields, three strings at their maximum, four optional digests and the trailer. */
         private const val MAX_FIXED = 4 + 4 + 3 * (2 + MAX_STRING) + 16 + 3 * 8 + 4 * 33 + 1 + 8 + 4
 
-        /** Largest encoding for a record of at most [maxChunks] chunks (bound for restore reads). */
-        fun maxEncodedSize(maxChunks: Int): Int = MAX_FIXED + ((maxOf(0, maxChunks).toLong() + 7) / 8).toInt()
+        /**
+         * Largest V1 chunk count: the recovery list must fit one frame, 64 + 32N <= 2^32 - 1.
+         * A fixed parser capability, independent of local service limits, so lowering
+         * limits never makes a valid retained record unreadable (RESOURCE_LIMITS restore).
+         */
+        const val MAX_V1_CHUNKS: Long = (0xFFFFFFFFL - 64) / 32
+
+        /** Bound for restore reads of a state record: about 16 MiB plus fixed fields. */
+        const val MAX_V1_ENCODED: Int = MAX_FIXED + ((MAX_V1_CHUNKS + 7) / 8).toInt()
 
         private fun str(out: ByteArrayOutputStream, s: String) {
             val b = s.toByteArray(Charsets.UTF_8)

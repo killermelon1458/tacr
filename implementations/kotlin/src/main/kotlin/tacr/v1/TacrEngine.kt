@@ -193,12 +193,21 @@ public class TacrEngine private constructor(
         }
         val events = ArrayList<TacrEvent>()
         for (t in bySerial.values) {
-            if (t.role == Role.RECEIVER && t.phase.isActive && t.paused == null && t.budget > newLimits.maxFrameBytes) {
+            if (t.phase.isActive && t.paused == null && exceedsLimits(t, newLimits)) {
                 pause(t, PauseCause.RESOURCES, null, events)
             }
         }
         events
     }
+
+    /**
+     * RESOURCE_LIMITS (restore under decreased quotas, K-01): an active record that
+     * the current limits cannot service is paused for resources, never failed,
+     * shrunk or quarantined. Receivers also need the hard input cap to cover B.
+     */
+    private fun exceedsLimits(t: Transfer, l: EngineLimits): Boolean =
+        t.length > l.maxObjectLength || t.chunkCount > l.maxChunks ||
+            (t.role == Role.RECEIVER && t.budget > l.maxFrameBytes)
 
     // ================================================================== sender
 
@@ -1260,7 +1269,7 @@ public class TacrEngine private constructor(
      */
     private fun load(sk: String, uncertain: Boolean, events: MutableList<TacrEvent>): Transfer? {
         val names = try { store.names(sk) } catch (e: IOException) { return quarantine(sk, "unreadable: ${e.message}", null) }
-        val sBytes = try { store.read(sk, "s", StateRecord.maxEncodedSize(limits.maxChunks)) } catch (e: IOException) { return quarantine(sk, "unreadable: ${e.message}", null) }
+        val sBytes = try { store.read(sk, "s", StateRecord.MAX_V1_ENCODED) } catch (e: IOException) { return quarantine(sk, "unreadable: ${e.message}", null) }
         if (sBytes == null) {
             // Staging that never became observable: reconcile by removal.
             try {
@@ -1287,8 +1296,10 @@ public class TacrEngine private constructor(
         t.validated = rec.validated
         try {
             if (rec.manifestBinding != null) {
-                // A retained manifest is one frame of at most its own B.
-                val mb = store.read(sk, "m", minOf(rec.budget, Int.MAX_VALUE - 8L).toInt())
+                // A retained manifest is exactly 112 + 4N octets for the persisted geometry.
+                val n = if (rec.chunkSize > 0 && rec.length >= 0) Capacity.chunkCount(rec.length, rec.chunkSize) else -1L
+                if (n < 0 || 112 + 4 * n > minOf(rec.budget, Int.MAX_VALUE - 8L)) return quarantine(sk, "manifest geometry", key)
+                val mb = store.read(sk, "m", (112 + 4 * n).toInt())
                     ?: return quarantine(sk, "missing manifest blob", key)
                 if (!Sha256.of(mb).contentEquals(rec.manifestBinding)) return quarantine(sk, "manifest binding mismatch", key)
                 val m = Manifest.fromRetained(mb) ?: return quarantine(sk, "invalid retained manifest", key)
@@ -1300,7 +1311,7 @@ public class TacrEngine private constructor(
             } else if ("m" in names) store.delete(sk, "m")
             if (rec.recoveryBinding != null) {
                 // The recovery list is exactly 32 octets per chunk.
-                val n = if (rec.chunkSize > 0) Capacity.chunkCount(rec.length, rec.chunkSize) else -1L
+                val n = if (rec.chunkSize > 0 && rec.length >= 0) Capacity.chunkCount(rec.length, rec.chunkSize) else -1L
                 if (n < 0 || 32 * n > Int.MAX_VALUE - 8) return quarantine(sk, "recovery list size", key)
                 val rb = store.read(sk, "r", (32 * n).toInt()) ?: return quarantine(sk, "missing recovery blob", key)
                 if (!Sha256.of(rb).contentEquals(rec.recoveryBinding)) return quarantine(sk, "recovery binding mismatch", key)
@@ -1350,6 +1361,11 @@ public class TacrEngine private constructor(
 
     /** Reopens storage for an active record and schedules restore work. */
     private fun activate(t: Transfer, uncertain: Boolean, events: MutableList<TacrEvent>) {
+        if (t.role == Role.RECEIVER) t.needsRevalidation = uncertain && !t.validated!!.isEmpty
+        if (exceedsLimits(t, limits)) {
+            pause(t, PauseCause.RESOURCES, null, events)
+            return
+        }
         if (t.role == Role.SENDER) {
             val src = try {
                 resolver.openSource(t.storageRef)
@@ -1365,11 +1381,6 @@ public class TacrEngine private constructor(
             t.source = src
             if (t.phase == Phase.OFFERED) t.pendingData = ChunkBitmap(t.chunkCount)
             if (t.phase == Phase.PREPARING) startPrepare(t)
-            return
-        }
-        t.needsRevalidation = uncertain && !t.validated!!.isEmpty
-        if (t.budget > limits.maxFrameBytes) {
-            pause(t, PauseCause.RESOURCES, null, events)
             return
         }
         val dest = try {
