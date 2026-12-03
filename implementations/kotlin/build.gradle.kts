@@ -50,6 +50,7 @@ tasks.test {
     systemProperty("tacr.spec.dir", rootDir.resolve("../../spec/v1").absolutePath)
     testLogging {
         events("failed")
+        showStandardStreams = true
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }

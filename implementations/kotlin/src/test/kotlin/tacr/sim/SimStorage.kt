@@ -17,7 +17,7 @@ class SimulatedCrash(msg: String) : Error(msg)
  * until sync(); a crash discards unsynced writes. Faults can be injected per
  * operation. Sources are mutable to model substitution or deletion.
  */
-class SimStorage : StorageResolver {
+open class SimStorage : StorageResolver {
     val sources = HashMap<String, ByteArray>()
     val disks = HashMap<String, Disk>()
     val reports = HashMap<String, RestoreIntegrity>()
@@ -36,8 +36,17 @@ class SimStorage : StorageResolver {
         val pending = ArrayList<Pair<Long, ByteArray>>()
     }
 
-    fun crash() {
-        for (d in disks.values) d.pending.clear()
+    fun crash(torn: java.util.Random? = null) {
+        for (d in disks.values) {
+            if (torn != null) {
+                // An interrupted write: an arbitrary prefix of each unsynced write may reach the medium.
+                for ((p, b) in d.pending) {
+                    val n = torn.nextInt(b.size + 1)
+                    System.arraycopy(b, 0, d.durable, p.toInt(), n)
+                }
+            }
+            d.pending.clear()
+        }
     }
 
     fun durable(ref: String): ByteArray = disks[ref]!!.durable
@@ -58,7 +67,7 @@ class SimStorage : StorageResolver {
         }
     }
 
-    override fun createDestination(ref: String, length: Long): ByteDestination {
+    override open fun createDestination(ref: String, length: Long): ByteDestination {
         val d = Disk(Checked.toInt(length))
         disks[ref] = d
         created++

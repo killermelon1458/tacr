@@ -24,7 +24,18 @@ class Endpoint(
     var cutAt: CutPoint? = null
     var cutFilter: (String) -> Boolean = { true }
     var crashed = false
+    /** Counts every fault-hook invocation; crash when it reaches [crashAtCount]. */
+    var hookCount = 0
+    var crashAtCount = -1
+    val hookLog = ArrayList<String>()
     val hook = FaultHook { point, _, detail ->
+        hookCount++
+        if (hookCount == crashAtCount) {
+            crashAtCount = -1
+            crashed = true
+            hookLog.add("$point $detail")
+            throw SimulatedCrash("#$hookCount $point $detail")
+        }
         if (point == cutAt && cutFilter(detail)) {
             cutAt = null
             crashed = true
@@ -131,8 +142,10 @@ class Endpoint(
     fun accept(offer: PendingOffer, requestMissing: Boolean = false) = engine.accept(offer, destRef(offer.key), requestMissing)
 
     companion object {
-        fun fixtureManifest(name: String): Manifest {
-            val f = (Wire.decode(Fixtures.frame(name), Wire.MAX_WIRE_FRAME) as Wire.Result.Ok).frame
+        fun fixtureManifest(name: String): Manifest = fixtureManifestFrom(Fixtures.frame(name))
+
+        fun fixtureManifestFrom(bytes: ByteArray): Manifest {
+            val f = (Wire.decode(bytes, Wire.MAX_WIRE_FRAME) as Wire.Result.Ok).frame
             return (Manifest.parse(f) as Manifest.ParseResult.Ok).manifest
         }
     }

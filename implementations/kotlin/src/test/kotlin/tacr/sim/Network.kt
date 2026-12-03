@@ -28,7 +28,11 @@ class Link(val rnd: Random, var faults: Faults = Faults.NONE) {
 
     val perType = HashMap<MessageType, Int>()
 
-    fun send(frame: ByteArray, type: MessageType) {
+    /** Optional transformation of frames in flight (e.g. same-CRC chunk substitution). */
+    var mutator: ((ByteArray, MessageType) -> ByteArray)? = null
+
+    fun send(original: ByteArray, type: MessageType) {
+        val frame = mutator?.invoke(original, type) ?: original
         sent++
         val f = faults
         val applies = type in f.types
@@ -79,6 +83,15 @@ class Node(
     var framesOut = 0
 
     fun receive(context: String, frame: ByteArray, events: MutableList<TacrEvent> = ArrayList()) {
+        if (ep.crashed) return
+        try {
+            receiveInner(context, frame, events)
+        } catch (c: SimulatedCrash) {
+            ep.crashed = true
+        }
+    }
+
+    private fun receiveInner(context: String, frame: ByteArray, events: MutableList<TacrEvent>) {
         val r = engine.receive(context, frame)
         r.violation?.let { violations.merge(it, 1, Int::plus) }
         if (r.violation == null && r.key != null && frame.size >= 6 && frame[5].toInt() == MessageType.REQUEST_DATA.code) {
@@ -96,6 +109,14 @@ class Node(
 
     fun tick(tick: Int) {
         if (ep.crashed) return
+        try {
+            tickInner(tick)
+        } catch (c: SimulatedCrash) {
+            ep.crashed = true
+        }
+    }
+
+    private fun tickInner(tick: Int) {
         engine.work(workPerTick)
         repeat(pullsPerTick) {
             val o = engine.poll() ?: return@repeat

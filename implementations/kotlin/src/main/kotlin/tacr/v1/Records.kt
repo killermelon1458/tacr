@@ -163,4 +163,16 @@ internal object Keys {
 
     fun storeKey(key: TransferKey): String =
         "k" + Bytes.hex(key.context.toByteArray(Charsets.UTF_8)) + "-" + key.transferId.toString()
+
+    /** Inverse of [storeKey], or null if [sk] is not a well-formed store key. */
+    fun parse(sk: String): TransferKey? = try {
+        val dash = sk.lastIndexOf('-')
+        if (!sk.startsWith("k") || dash < 1 || sk.length - dash - 1 != 32) null else {
+            val ctx = String(Bytes.unhex(sk.substring(1, dash)), Charsets.UTF_8)
+            val key = TransferKey(ctx, TransferId.fromHex(sk.substring(dash + 1)))
+            if (valid(ctx) && storeKey(key) == sk) key else null
+        }
+    } catch (e: IllegalArgumentException) {
+        null
+    }
 }

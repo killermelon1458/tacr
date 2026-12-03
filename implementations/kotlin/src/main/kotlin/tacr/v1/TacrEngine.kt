@@ -1208,7 +1208,7 @@ public class TacrEngine private constructor(
 
     private fun quarantine(sk: String, why: String, key: TransferKey?): Transfer? {
         quarantine[sk] = why
-        if (key != null) quarantinedKeys.add(key)
+        (key ?: Keys.parse(sk))?.let { quarantinedKeys.add(it) }
         return null
     }
 
