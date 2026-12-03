@@ -22,3 +22,8 @@ classifiers = [
 
 [tool.setuptools]
 packages = ["tacr"]
+
+# Record neutral ownership in the sdist tarball instead of the local build account.
+[tool.distutils.sdist]
+owner = "root"
+group = "root"
