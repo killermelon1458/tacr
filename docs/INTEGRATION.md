@@ -74,13 +74,13 @@ Both libraries expose the same operations (names differ slightly):
 | Take one outgoing frame | `pull()` → `(ctx, frame)` or `None` | `poll()` → `Outgoing` or `null` |
 | Supply one incoming frame | `receive(ctx, frame)` | `receive(ctx, frame)` |
 | See a new offer (receiver) | `result.offer`, or `offers()` | `TacrEvent.OfferReceived` in the result |
-| Admit / refuse an offer | `accept(offer)` / `reject(offer)` | `accept(offer, destRef)` / `reject(offer)` |
+| Admit / refuse an offer | `accept(offer)` / `reject(offer)`, then `retry` to request chunks | `accept(offer, destRef)` / `reject(offer)`; requests missing chunks immediately by default (`requestMissing = false` defers to `retry`) |
 | Request missing chunks / re-offer / resend completion | `retry(ctx, id, selection=None)` | `retry(key, selection)` |
 | List missing chunks | `missing(ctx, id)` | `missing(key)` |
 | Observe progress and outcome | `status(ctx, id)` | `status(key)` |
 | Read the verified object | `verified_output(ctx, id)` | `openVerifiedOutput(key)` |
 | Give up | `cancel(...)`, `expire(...)` | `cancel(key)`, `expire(key)` |
-| Free terminal records | `release_output(...)`, `purge(...)` | `releaseSource(key)`, `purge(key)` |
+| Release storage and free terminal records | `release_output(...)` (receiver output), `purge(...)` | `releaseSource(key)` (sender); receiver output is application-owned once `releaseEligible`; `purge(key)` |
 
 A minimal pump that each side runs whenever it has a chance to communicate:
 
@@ -139,7 +139,9 @@ Python `SQLiteStore(path)`; Kotlin `FileStateStore(dir)` with
 After a crash or restart, open the same store and construct a new engine.
 Active receivers re-check (Python always; Kotlin after an unclean stop)
 every chunk previously marked valid before accepting new input. While a
-transfer is restoring or paused, frames for it are silently dropped. Then
+transfer is restoring or paused, frames for it are silently dropped
+(a resource-paused receiver may still detect a conflicting offer and fail
+the transfer). Then
 **your application must** reapply its deadlines and call `retry` on live
 transfers. Pending (not yet accepted) offers are not persisted; the sender's
 re-offer recreates them. The durability contract: a chunk is never recorded

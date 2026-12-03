@@ -158,7 +158,7 @@ To replay from the repository, pass `--python-command` and
 
 | Finding | Source | Resolution |
 | --- | --- | --- |
-| M6-P-01 / K-01 live frame-cap livelock | Kotlin maintainer review of Python | Python fixed in `ba3b4dd` with regression; Kotlin already paused. Normative clarification proposed for both engines' behaviour. |
+| M6-P-01 / K-01 live frame-cap livelock | Kotlin maintainer review of Python | Python fixed in `ba3b4dd` with regression; Kotlin already paused. Normative clarification committed in `cbd975a`. |
 | M6-P-03 invalidation counted as progress | same | Python `ba3b4dd`, Kotlin `5ea91cf`, regressions in both. |
 | M6-H-01…07, M6-P-02 | harness review | See [REVIEW_CLAUDE.md](REVIEW_CLAUDE.md); fixes in `ba3b4dd`, `969d43d`. Coverage gaps H-01…03 closed by the xharness runs above. |
 | F1–F10 | supplemental read-only review | See REVIEW_CLAUDE.md. |
