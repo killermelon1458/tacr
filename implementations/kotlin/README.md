@@ -5,8 +5,12 @@ and Reconstruction). It was built against specification commit
 `0afdc1ff9bf2928e71a0708ace9517a31080f35f` (Draft 2 implementation baseline
 `ddd4329`) on branch `impl/kotlin-v1`.
 
+It also conforms to `cbd975a`, which adds text-only M6 clarifications
+(K-01, D2R-11, K-02) with no wire, fixture or vector change.
+
 Status: independent qualification (M1–M5) is complete. Cross-language
-interoperability (M6) has **not** been performed. The specification is a
+interoperability testing against the Python implementation (M6) has been
+run; see the M6 section of QUALIFICATION.md. The specification is a
 development draft and is not frozen. See [QUALIFICATION.md](QUALIFICATION.md)
 for the evidence and the limitations.
 

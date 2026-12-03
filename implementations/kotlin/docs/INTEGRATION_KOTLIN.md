@@ -1,8 +1,10 @@
 # Integrating TACR V1 in Kotlin/JVM
 
 Library `0.1.0-alpha.1` is a development prerelease. It implements the TACR V1
-specification at revision `0afdc1ff9bf2928e71a0708ace9517a31080f35f`, which
-is a development draft and is **not frozen**. The library version is not the
+specification at revision `0afdc1ff9bf2928e71a0708ace9517a31080f35f`. It
+also conforms to `cbd975a`, which adds text-only M6 clarifications: live
+frame-cap pause (K-01) and input to restoring or paused transfers (D2R-11,
+K-02). The specification is a development draft and is **not frozen**. The library version is not the
 TACR wire version. No license has been assigned yet.
 
 ## Dependency
