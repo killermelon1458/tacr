@@ -55,6 +55,29 @@ tasks.test {
     }
 }
 
+// M6 interop test driver (test code; not part of the library artifact).
+// Built as a self-contained jar so the harness can launch and SIGKILL the JVM directly:
+//   ./gradlew interopJar  ->  java -jar build/libs/tacr-interop-driver.jar ROOT [--frame N]
+val interop: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets["main"].output
+    runtimeClasspath += sourceSets["main"].output
+}
+configurations[interop.implementationConfigurationName].extendsFrom(configurations["implementation"])
+configurations[interop.runtimeOnlyConfigurationName].extendsFrom(configurations["runtimeOnly"])
+
+tasks.register<Jar>("interopJar") {
+    group = "build"
+    description = "Self-contained M6 interop endpoint driver jar"
+    archiveFileName.set("tacr-interop-driver.jar")
+    manifest { attributes["Main-Class"] = "tacr.interop.DriverKt" }
+    from(sourceSets["main"].output)
+    from(interop.output)
+    dependsOn(interop.runtimeClasspath)
+    from({ interop.runtimeClasspath.filter { it.name.endsWith(".jar") }.map { zipTree(it) } })
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/versions/**")
+}
+
 // Benchmarks (not run by `test`): ./gradlew bench -PbenchArgs="<scratch dir> 100,1024" -PbenchHeap=64m
 tasks.register<JavaExec>("bench") {
     group = "verification"

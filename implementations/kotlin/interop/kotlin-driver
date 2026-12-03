@@ -1,0 +1,10 @@
+#!/bin/sh
+# M6 Kotlin endpoint driver (contract: implementations/interop/DRIVER.md v1).
+# Build first:  (cd implementations/kotlin && ./gradlew interopJar)
+# Usage: kotlin-driver ROOT [--frame N] [--max-object N]
+# exec replaces this shell, so the process pid is the JVM itself.
+# Extra JVM options via TACR_DRIVER_JAVA_OPTS (default -Xmx256m).
+here=$(cd "$(dirname "$0")/.." && pwd)
+jar="$here/build/libs/tacr-interop-driver.jar"
+[ -f "$jar" ] || { echo "kotlin-driver: run ./gradlew interopJar in $here first" >&2; exit 2; }
+exec java ${TACR_DRIVER_JAVA_OPTS:--Xmx256m} -jar "$jar" "$@"
