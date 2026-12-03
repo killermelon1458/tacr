@@ -34,6 +34,10 @@ class WireTests(unittest.TestCase):
                 self.assertEqual(crc32c(raw), int(entry["crc32c"], 16))
                 self.assertEqual(sha256(raw).hexdigest(), entry["sha256"])
         original, collision = FRAMES["data_0"], FRAMES["collision_data_0"]
+        self.assertEqual(original[32:-4], bytes.fromhex(data["collision"]["original_hex"]))
+        self.assertEqual(collision[32:-4], bytes.fromhex(data["collision"]["modified_hex"]))
+        self.assertEqual(crc32c(original[32:-4]), int(data["collision"]["crc32c"], 16))
+        self.assertFalse(data["collision"]["sha256_equal"])
         self.assertEqual(original[-4:], collision[-4:])
         self.assertEqual(crc32c(original[32:-4]), crc32c(collision[32:-4]))
         self.assertNotEqual(sha256(original[32:-4]).digest(), sha256(collision[32:-4]).digest())
@@ -94,6 +98,14 @@ class WireTests(unittest.TestCase):
                 if "preimage_hex" in entry and entry["preimage_hex"] is not None:
                     self.assertEqual(sha256(bytes.fromhex(entry["preimage_hex"])).digest(),
                                      frame.payload[-32:])
+
+    def test_releasing_crc_view_does_not_invalidate_manifest(self):
+        manifest = MANIFESTS["manifest"]
+        first = manifest.crc(0)
+        with manifest.crc_list as crc_values:
+            self.assertTrue(crc_values.readonly)
+        self.assertEqual(manifest.crc(0), first)
+        self.assertEqual(len(manifest.crc_list), 12)
 
     def test_invalid_codec_fixtures(self):
         for item in fixtures("invalid-messages")["vectors"]:

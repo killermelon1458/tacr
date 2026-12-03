@@ -6,7 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "tacr"
 version = "0.1.0a1"
 description = "Independent native Python implementation of TACR V1 Draft 2"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<4"
+readme = "README.md"
 
 [tool.setuptools]
 packages = ["tacr"]

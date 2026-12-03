@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+from .chunks import Layout
 from .storage import MemoryDestination
 from .wire import Manifest, Recovery
 
@@ -50,8 +51,12 @@ class Record:
     reason: str | None = None
 
     @property
+    def layout(self):
+        return self.manifest.layout if self.manifest is not None else Layout(self.length, self.size)
+
+    @property
     def count(self):
-        return (self.length + self.size - 1) // self.size
+        return self.layout.count
 
 
 class MemoryStore:
@@ -71,6 +76,8 @@ class MemoryStore:
     def install(self, key, record, *, source=None, destination=None):
         if key in self._records:
             raise ValueError("duplicate local key")
+        if record.binding in self._sources or record.binding in self._destinations:
+            raise ValueError("duplicate storage binding")
         if record.sender:
             self._sources[record.binding] = source
         else:

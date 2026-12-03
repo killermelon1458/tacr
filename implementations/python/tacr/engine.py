@@ -323,6 +323,7 @@ class Engine:
 
     @_serialized
     def reject(self, offer):
+        """Retire this exact offer, for rejection or pending-offer expiration."""
         if not isinstance(offer, Offer) or self._offers.get(offer.key) is not offer:
             raise TransferError("STALE_OFFER")
         del self._offers[offer.key]
@@ -600,8 +601,7 @@ class Engine:
     def _source_chunk(self, record, source, index):
         if source.length != record.length:
             raise SourceChanged("source length")
-        offset = index * record.size
-        return read_exact(source, offset, min(record.size, record.length - offset))
+        return read_exact(source, *record.layout.span(index))
 
     def _pull(self, key, rt):
         record = rt.record

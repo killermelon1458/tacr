@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 
 from .chunks import check_range
+from .integrity import sha256
 from .records import RECEIVE_ACTIVE, RECEIVE_DATA, RECOVER, SUCCESS, TERMINAL, Phase, Record
 from .storage import FileSource, RetryableIO, SourceChanged
 from .wire import Kind, bitmap_bytes, decode, layout_for, parse_manifest, parse_message
@@ -18,11 +19,13 @@ _SCHEMA = (
         sender INTEGER NOT NULL, length INTEGER NOT NULL, size INTEGER NOT NULL,
         budget INTEGER NOT NULL, binding BLOB NOT NULL, manifest BLOB NOT NULL,
         recovery BLOB NOT NULL, progress BLOB NOT NULL, revision INTEGER NOT NULL,
-        tag BLOB NOT NULL, digest BLOB NOT NULL, reason TEXT,
+        tag BLOB NOT NULL, digest BLOB NOT NULL, reason TEXT, checksum BLOB NOT NULL,
         PRIMARY KEY(context, id)
     )""",
+    """CREATE UNIQUE INDEX IF NOT EXISTS record_bindings ON records(binding)
+       WHERE length(binding) = 16""",
     """CREATE TABLE IF NOT EXISTS destinations (
-        binding BLOB NOT NULL UNIQUE, data BLOB NOT NULL, sealed INTEGER NOT NULL
+        binding BLOB NOT NULL UNIQUE, data BLOB NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS sources (
         binding BLOB PRIMARY KEY, path BLOB NOT NULL, identity TEXT NOT NULL
@@ -30,7 +33,7 @@ _SCHEMA = (
 )
 
 _COLUMNS = ("phase", "sender", "length", "size", "budget", "binding", "manifest",
-            "recovery", "progress", "revision", "tag", "digest", "reason")
+            "recovery", "progress", "revision", "tag", "digest", "reason", "checksum")
 _FIELDS = ", ".join(_COLUMNS)
 _ASSIGN = ", ".join(name + " = ?" for name in _COLUMNS)
 _INSERT = ", ".join("?" for _ in range(len(_COLUMNS) + 2))
@@ -38,6 +41,26 @@ _INSERT = ", ".join("?" for _ in range(len(_COLUMNS) + 2))
 
 class StoreError(OSError):
     """Persistent store is inaccessible or failed record validation."""
+
+
+def _checksum(fields):
+    digest = sha256()
+    for value in fields:
+        if value is None:
+            digest.update(b"N")
+            continue
+        if type(value) is str:
+            kind, value = b"T", value.encode("utf-8")
+        elif type(value) is int:
+            kind, value = b"I", str(value).encode("ascii")
+        elif type(value) is bytes:
+            kind = b"B"
+        else:
+            raise ValueError("invalid field for checkpoint checksum")
+        digest.update(kind)
+        digest.update(len(value).to_bytes(8, "big"))
+        digest.update(value)
+    return digest.digest()
 
 
 def _io(error):
@@ -55,6 +78,7 @@ class SQLiteStore:
     max_records = 256
     max_storage = 1024**3
     max_metadata = 64 * 1024**2
+    max_database_bytes = 1280 * 1024**2
 
     def __init__(self, path):
         self.path = Path(path).resolve()
@@ -67,13 +91,17 @@ class SQLiteStore:
             self._db.execute("PRAGMA cache_size = -2048")
             self._db.execute("PRAGMA mmap_size = 0")
             self._db.execute("PRAGMA trusted_schema = OFF")
+            page_size, = self._db.execute("PRAGMA page_size").fetchone()
+            page_limit = self.max_database_bytes // page_size
+            if self._db.execute(f"PRAGMA max_page_count = {page_limit}").fetchone() != (page_limit,):
+                raise StoreError("database exceeds the page limit")
             if self._db.execute("PRAGMA journal_mode = DELETE").fetchone() != ("delete",):
                 raise StoreError("cannot enable rollback journal")
             self._db.execute("PRAGMA synchronous = EXTRA")
             if self._db.execute("PRAGMA synchronous").fetchone() != (3,):
                 raise StoreError("cannot enable EXTRA synchronization")
             version, = self._db.execute("PRAGMA user_version").fetchone()
-            if version not in (0, 1):
+            if version not in (0, 3):
                 raise StoreError("unsupported checkpoint version")
             if version == 0:
                 if self._db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
@@ -81,7 +109,7 @@ class SQLiteStore:
                 with self._transaction():
                     for statement in _SCHEMA:
                         self._db.execute(statement)
-                    self._db.execute("PRAGMA user_version = 1")
+                    self._db.execute("PRAGMA user_version = 3")
                 directory = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
                 try:
                     os.fsync(directory)
@@ -135,16 +163,22 @@ class SQLiteStore:
         except sqlite3.Error as error:
             raise _io(error) from error
 
-    def _row(self, record):
+    def _row(self, key, record):
         progress = (record.valid.to_bytes(bitmap_bytes(record.count), "little")
                     if record.phase in RECEIVE_ACTIVE else b"")
-        return (record.phase.value, int(record.sender), record.length, record.size,
-                record.budget, record.binding, record.manifest.frame if record.manifest else b"",
-                record.recovery.frame if record.recovery else b"", progress,
-                record.revision, record.tag, record.digest, record.reason)
+        fields = (
+            record.phase.value, int(record.sender), record.length, record.size, record.budget,
+            record.binding, record.manifest.frame if record.manifest else b"",
+            record.recovery.frame if record.recovery else b"", progress, record.revision,
+            record.tag, record.digest, record.reason,
+        )
+        return (*fields, _checksum((*key, *fields)))
 
     def _validate_row(self, row):
-        context, transfer_id, phase, sender, length, size, budget, binding, raw, recovery_raw, bitmap, revision, tag, digest, reason = row
+        (context, transfer_id, phase, sender, length, size, budget, binding, raw,
+         recovery_raw, bitmap, revision, tag, digest, reason, checksum) = row
+        if _checksum(row[:-1]) != checksum:
+            raise ValueError("checkpoint checksum mismatch")
         phase = Phase(phase)
         if (type(context) is not str or not 0 < len(context) <= 128
                 or type(transfer_id) is not bytes or len(transfer_id) != 16
@@ -203,19 +237,20 @@ class SQLiteStore:
 
     def load(self):
         # Inspect SQL lengths before materializing local checkpoint blobs in Python.
-        bounds = self._query(
-            """SELECT count(*), coalesce(sum(length(manifest) + length(recovery) +
-                   length(progress)), 0)
-               FROM records"""
+        count, metadata = self._query(
+            """SELECT count(*), coalesce(sum(bytes), 0) FROM (
+                   SELECT length(manifest) + length(recovery) + length(progress) AS bytes
+                   FROM records LIMIT ?
+               )""", (self.max_records + 1,)
         ).fetchone()
-        if bounds[0] > self.max_records or bounds[1] > self.max_metadata:
+        if count > self.max_records or metadata > self.max_metadata:
             raise StoreError("checkpoint collection exceeds store capability")
         oversized = self._query(
             """SELECT 1 FROM records WHERE
                length(CAST(context AS BLOB)) > 512 OR length(id) > 16 OR length(phase) > 40
                OR length(binding) > 16 OR length(manifest) > ? OR length(recovery) > ?
                OR length(progress) > ? OR length(tag) > 32 OR length(digest) > 32
-               OR length(CAST(reason AS BLOB)) > 256 LIMIT 1""",
+               OR length(checksum) > 32 OR length(CAST(reason AS BLOB)) > 256 LIMIT 1""",
             (self.max_frame, self.max_frame, bitmap_bytes(self.max_frame // 32)),
         ).fetchone()
         if oversized:
@@ -262,14 +297,14 @@ class SQLiteStore:
                 self._query("INSERT INTO sources VALUES (?, ?, ?)",
                             (record.binding, os.fsencode(path), json.dumps(identity)))
             else:
-                self._query("INSERT INTO destinations VALUES (?, zeroblob(?), 0)",
+                self._query("INSERT INTO destinations VALUES (?, zeroblob(?))",
                             (record.binding, record.length))
             self._query(f"INSERT INTO records (context, id, {_FIELDS}) VALUES ({_INSERT})",
-                        (*key, *self._row(record)))
+                        (*key, *self._row(key, record)))
 
     def _update(self, key, record):
         if self._query(f"UPDATE records SET {_ASSIGN} WHERE context = ? AND id = ?",
-                       (*self._row(record), *key)).rowcount != 1:
+                       (*self._row(key, record), *key)).rowcount != 1:
             raise StoreError("missing checkpoint")
 
     def save(self, key, record):
@@ -297,20 +332,20 @@ class SQLiteStore:
 
     def destination(self, record):
         row = self._query(
-            """SELECT rowid, length(data), sealed FROM destinations
+            """SELECT length(data) FROM destinations
                WHERE binding = ? AND typeof(data) = 'blob'""", (record.binding,)
         ).fetchone()
-        if row is None or row[1] != record.length or row[2] not in (0, 1):
+        if row is None or row[0] != record.length:
             raise StoreError("missing or invalid destination")
-        if bool(row[2]) != (record.phase in SUCCESS):
-            raise StoreError("destination seal does not match checkpoint")
-        return _BlobDestination(self, record.binding, row[1])
+        return _BlobDestination(self, record.binding, row[0])
 
     def seal_and_save(self, key, record, destination):
         with self._transaction():
-            if self._query("UPDATE destinations SET sealed = 1 WHERE binding = ? AND sealed = 0",
-                           (destination.binding,)).rowcount != 1:
+            _, phase = destination._row()
+            if phase not in {Phase.VERIFY_NORMAL, Phase.VERIFY_REPAIR}:
                 raise StoreError("destination cannot be sealed")
+            # The verified record itself is the durable seal. Do not update
+            # the payload row, which would materialize the entire SQLite BLOB.
             self._update(key, record)
 
     def cleanup(self, key, record):
@@ -340,11 +375,14 @@ class _BlobDestination:
         return self._length
 
     def _row(self):
-        result = self._store._query("SELECT rowid, sealed FROM destinations WHERE binding = ?",
-                                    (self.binding,)).fetchone()
+        result = self._store._query(
+            """SELECT d.rowid, r.phase FROM destinations AS d JOIN records AS r
+               ON d.binding = r.binding WHERE d.binding = ? AND length(r.binding) = 16
+               AND r.sender = 0""", (self.binding,)
+        ).fetchone()
         if result is None:
             raise StoreError("destination has been released")
-        return result
+        return result[0], Phase(result[1])
 
     @contextmanager
     def _blob(self, rowid, *, readonly):
@@ -369,9 +407,9 @@ class _BlobDestination:
         check_range(self.length, offset, len(data))
         # The data transaction itself is the barrier. Progress publishes later.
         with self._store._transaction():
-            rowid, sealed = self._row()
-            if sealed:
-                raise StoreError("sealed destination")
+            rowid, phase = self._row()
+            if phase not in RECEIVE_DATA:
+                raise StoreError("checkpoint phase forbids destination writes")
             with self._blob(rowid, readonly=False) as blob:
                 blob.seek(offset)
                 blob.write(data)

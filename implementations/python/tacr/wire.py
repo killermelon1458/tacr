@@ -37,6 +37,8 @@ def bitmap_bytes(count: int) -> int:
 
 def indexes(mask: int):
     """Yield set positions in increasing order."""
+    if type(mask) is not int or mask < 0:
+        raise ValueError("bitmap must be a nonnegative integer")
     while mask:
         bit = mask & -mask
         yield bit.bit_length() - 1
@@ -108,13 +110,16 @@ class Manifest:
     layout: Layout
     budget: int
     digest: bytes
-    crc_list: memoryview
     tag: bytes
     frame: bytes
 
+    @property
+    def crc_list(self) -> memoryview:
+        return memoryview(self.frame)[76:-36]
+
     def crc(self, index: int) -> int:
         self.layout.span(index)
-        return _U32.unpack_from(self.crc_list, 4 * index)[0]
+        return _U32.unpack_from(self.frame, 76 + 4 * index)[0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,7 +209,7 @@ def parse_manifest(frame: Envelope) -> Manifest:
     tag = bytes(payload[-32:])
     if _tag(frame.header, body=payload[:-32]) != tag:
         raise InvalidFrame("manifest_tag")
-    return Manifest(frame.transfer_id, layout, budget, digest, payload[48:-32], tag, frame.raw)
+    return Manifest(frame.transfer_id, layout, budget, digest, tag, frame.raw)
 
 
 def encode_control(kind: Kind, transfer_id: bytes) -> bytes:

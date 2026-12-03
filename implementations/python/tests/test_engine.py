@@ -80,6 +80,8 @@ class EngineTests(unittest.TestCase):
         offer = incoming(engine, "manifest").offer
         self.assertIsNotNone(offer)
         self.assertIsNone(incoming(engine, "manifest").offer)
+        self.assertEqual(incoming(engine, "same_object_other_budget").reason, "MANIFEST_CONFLICT")
+        self.assertEqual(engine.offers(), (offer,))
         engine.reject(offer)
         replacement = incoming(engine, "manifest").offer
         with self.assertRaisesRegex(TransferError, "STALE_OFFER"):
