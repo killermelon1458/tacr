@@ -70,3 +70,7 @@ An armed endpoint's exit must be visible to the supervisor.
 for a sender in the current active incarnation. Source files remain
 application-owned. Tests remove them only after release eligibility or
 alter them when deliberately exercising the source-change failure rule.
+
+`PENDING context id` observes the sender's currently eligible DATA
+bitmap as comma-separated indexes or a dash. It is a test-only
+observation and performs no handoff.

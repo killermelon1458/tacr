@@ -3,7 +3,7 @@
 import argparse
 from base64 import b64decode, b64encode
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 from time import monotonic
+
+from wire_observer import WireObserver
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -378,6 +380,7 @@ def exchange(case, transfers, seed, *, fault=False, directed=False, collide=Fals
     reached_recovery = set()
     interrupted_recovery = set()
     by_id = {t.identifier: t for t in transfers}
+    observer = WireObserver(transfers)
     for t in transfers:
         sender = endpoints[t.sender]
         sender.put(t.name, t.data)
@@ -399,8 +402,11 @@ def exchange(case, transfers, seed, *, fault=False, directed=False, collide=Fals
                         and t.identifier not in interrupted_recovery):
                     endpoint.restart()
                     authorized[side].clear()
+                    offers = {k: v for k, v in offers.items() if k[0] != side}
                     interrupted_recovery.add(t.identifier)
                     status = endpoint.status(t.identifier)
+                if t.receiver == side and status is not None and not status.verified:
+                    assert endpoint.call("OUTPUT", CONTEXT, t.identifier, "unverified") == ("-",)
                 if status is not None and status.phase in {"FAILED", "ABANDONED"}:
                     raise AssertionError((side, t.identifier, status))
                 if tick % 7 == 0:
@@ -423,8 +429,23 @@ def exchange(case, transfers, seed, *, fault=False, directed=False, collide=Fals
             endpoint.call("STEP")
             frame = endpoint.pull()
             if frame is not None:
-                assert 32 <= len(frame) <= CAP, (side, "invalid outgoing frame size")
-                if frame[5] == DATA:
+                observer.inspect(frame, side)
+                kind = frame[5]
+                key = frame[8:24].hex()
+                if kind in {MANIFEST, REQUEST_DATA, REQUEST_RECOVERY, RECOVERY, COMPLETE, ACK}:
+                    at_handoff = endpoint.status(key)
+                    allowed = {
+                        MANIFEST: {"OFFERED"},
+                        REQUEST_DATA: {"RECEIVING", "REPAIR"},
+                        REQUEST_RECOVERY: {"WAIT_RECOVERY"},
+                        RECOVERY: {"OFFERED"},
+                        COMPLETE: {"VERIFIED", "VERIFIED_UNCONFIRMED_EXPIRED", "CONFIRMED"},
+                        ACK: {"SENT_COMPLETE"},
+                    }
+                    assert at_handoff is not None and at_handoff.phase in allowed[kind], (
+                        "control handoff from ineligible phase", kind, at_handoff
+                    )
+                if kind == DATA:
                     outgoing_id = frame[8:24].hex()
                     index = int.from_bytes(frame[28:32], "big")
                     transfer = by_id.get(outgoing_id)
@@ -440,6 +461,12 @@ def exchange(case, transfers, seed, *, fault=False, directed=False, collide=Fals
                          collision=collide, blocked=restart and 5 <= tick <= 8)
         for packet in net.arrivals(tick, shuffle=fault or directed):
             handle, diagnostic = endpoints[packet.side].receive(packet.frame)
+            if not (fault or directed or restart or collide):
+                # A well-formed late frame may be ineligible after a state
+                # transition. No wire conformance diagnostic is expected.
+                assert diagnostic.upper() in {"-", "PHASE", "UNKNOWN"}, (
+                    "clean delivery rejected", diagnostic, packet.frame[5], packet.side
+                )
             if diagnostic == "-" and packet.frame[5] == REQUEST_DATA:
                 requested_id = packet.frame[8:24].hex()
                 assert requested_id in by_id
@@ -487,9 +514,24 @@ def cli():
     args.artifacts.mkdir(parents=True, exist_ok=True)
     python = [sys.executable, str(HERE / "python_driver.py")]
     peer = python if args.loopback else shlex.split(args.kotlin_command)
+    provenance = {
+        "mode": "loopback" if args.loopback else "cross-language",
+        "python_revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=REPO, text=True
+        ).strip(),
+        "python_dirty": bool(subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=REPO, text=True
+        ).strip()),
+    }
+    if "-jar" in peer:
+        jar = Path(peer[peer.index("-jar") + 1])
+        with jar.open("rb") as source:
+            provenance["jar_sha256"] = file_digest(source, "sha256").hexdigest()
 
     def new_case(name):
-        return Case(args.artifacts, name, python, peer, keep=args.keep)
+        case = Case(args.artifacts, name, python, peer, keep=args.keep)
+        case.event("provenance", **provenance)
+        return case
 
     if args.only in (None, "directed"):
         for direction in range(2):

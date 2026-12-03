@@ -3,6 +3,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import sqlite3
 from time import monotonic
 
 from harness import (
@@ -45,6 +46,37 @@ def assert_empty_output(endpoint, identity):
     assert endpoint.call("OUTPUT", CONTEXT, identity, "unauthorized") == ("-",)
 
 
+def assert_no_allocated_destination(endpoint):
+    database = endpoint.root / "state.db"
+    if database.is_file():
+        connection = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            assert connection.execute("SELECT count(*) FROM destinations").fetchone() == (0,)
+        finally:
+            connection.close()
+    else:
+        assert not any(path.is_file() for path in (endpoint.root / "destination").glob("*"))
+
+
+def stored_bytes(endpoint, identity, offset, length):
+    database = endpoint.root / "state.db"
+    if not database.is_file():
+        with (endpoint.root / "destination" / identity).open("rb") as source:
+            source.seek(offset)
+            return source.read(length)
+    connection = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        row, = connection.execute(
+            "SELECT d.rowid FROM destinations d JOIN records r ON d.binding = r.binding "
+            "WHERE r.context = ? AND r.id = ?", (CONTEXT, bytes.fromhex(identity))
+        ).fetchone()
+        with connection.blobopen("destinations", "data", row, readonly=True) as blob:
+            blob.seek(offset)
+            return blob.read(length)
+    finally:
+        connection.close()
+
+
 def mask_indexes(frame):
     assert frame[5] == REQUEST_DATA
     mask = int.from_bytes(frame[28:-4], "little")
@@ -69,6 +101,9 @@ class FixtureTrace:
         self.cap = CAP
         self.crashed = False
         self.terminal_source = False
+        self.expected_data = set()
+        self.handed_off_data = set()
+        self.requested_data = set()
 
     def receive(self, name):
         frame = (VECTORS | BAD)[name]
@@ -76,6 +111,7 @@ class FixtureTrace:
         handle, diagnostic = self.subject.receive(frame)
         if frame[5] == REQUEST_DATA and diagnostic == "-":
             self.last_request = mask_indexes(frame)
+            self.requested_data.update(self.last_request)
         if handle != "-":
             label = "h" + str(len(self.handles) + 1)
             self.handles[label] = handle
@@ -83,6 +119,15 @@ class FixtureTrace:
             self.notified += 1
             self.live_handle = label
         return diagnostic
+
+    def pull(self):
+        frame = self.subject.pull()
+        if frame is not None and frame[5] == DATA:
+            index = int.from_bytes(frame[28:32], "big")
+            assert index in self.requested_data, ("DATA without fixture request", index)
+            self.requested_data.remove(index)
+            self.handed_off_data.add(index)
+        return frame
 
     def setup(self, step):
         name = step["manifest"]
@@ -126,6 +171,7 @@ class FixtureTrace:
         self.subject.restart(self.cap)
         self.crashed = False
         self.live_handle = None
+        self.requested_data.clear()
         for _ in range(3000):
             status = self.subject.status(self.identity)
             if status is None or status.paused != "RESTORE":
@@ -157,10 +203,12 @@ class FixtureTrace:
                 self.damage(index, chunk)
                 self.subject.call("ARM", "CHUNK_DURABLE")
                 self.kill_on(lambda: self.receive(step["frame"]), expected)
+                self.check_durable_data(step["frame"])
                 return
             if step.get("cut") == "after_bytes_before_progress":
                 self.subject.call("ARM", "CHUNK_DURABLE")
                 self.kill_on(lambda: self.receive(step["frame"]), expected)
+                self.check_durable_data(step["frame"])
                 return
             response = self.receive(step["frame"])
         elif op == "accept":
@@ -184,7 +232,7 @@ class FixtureTrace:
             self.subject.call("RESUME", CONTEXT, self.identity)
             self.subject.drain()
         elif op == "pull":
-            response = self.subject.pull()
+            response = self.pull()
         elif op == "retry":
             selection = step.get("selection")
             status = self.subject.status(self.identity)
@@ -215,13 +263,23 @@ class FixtureTrace:
             for _ in range(step["count"]):
                 for name in step.get("inputs", [step.get("input")]):
                     self.receive(name)
+                if "completed_recovery_passes" in expected:
+                    self.subject.drain()
                 for _ in range(step["pulls_per_input"]):
-                    raw = self.subject.pull()
+                    raw = self.pull()
                     if raw:
                         response.add(raw)
         else:
             raise AssertionError(op)
         self.check(expected, response)
+
+    def check_durable_data(self, frame_name):
+        frame = VECTORS[frame_name]
+        index = int.from_bytes(frame[28:32], "big")
+        geometry = SHAPES[self.current_manifest or "manifest"]
+        chunk = frame[32:-4]
+        actual = stored_bytes(self.subject, self.identity, index * geometry["C"], len(chunk))
+        assert actual == chunk, ("target bytes were not durable at the cut", frame_name)
 
     def kill_on(self, operation, expected):
         self.check(expected, None)
@@ -265,9 +323,11 @@ class FixtureTrace:
             elif field == "missing":
                 assert self.subject.missing(self.identity) == value, (field, value, status)
             elif field == "pending":
-                # Assert the bitmap on input and check actual DATA handoffs
-                # in the following fairness actions. The queue is private.
+                # Check the live sender bitmap and the later actual DATA handoffs.
                 assert getattr(self, "last_request", None) == value
+                expected_pending = ",".join(map(str, value)) or "-"
+                assert self.subject.call("PENDING", CONTEXT, self.identity) == (expected_pending,)
+                self.expected_data.update(value)
             elif field == "reason":
                 diagnostic = {"OFFER_CONFLICT": "MANIFEST_CONFLICT"}.get(response, response)
                 assert value == diagnostic or (status and value == status.reason), (
@@ -302,6 +362,10 @@ def fixtures(new_case):
                     trace = FixtureTrace(case, side)
                     for step in scenario["steps"]:
                         trace.run(step)
+                    assert trace.expected_data <= trace.handed_off_data, (
+                        "pending indexes did not reach DATA handoff", trace.expected_data,
+                        trace.handed_off_data
+                    )
 
 
 
@@ -314,6 +378,7 @@ def invalid_fixtures(new_case):
                 target, origin = case.endpoints[side], case.endpoints[1 - side]
                 manifest = entry["manifest"] or "manifest"
                 identity = manifest_id(manifest)
+                pending_handle = None
                 if phase == "OFFERED":
                     assert send_fixture(target, manifest) == identity
                 elif phase is not None:
@@ -321,7 +386,8 @@ def invalid_fixtures(new_case):
                     frame = origin.pull()
                     assert frame == VECTORS[manifest]
                     if phase == "PENDING":
-                        assert target.receive(frame)[0] != "-"
+                        pending_handle = target.receive(frame)[0]
+                        assert pending_handle != "-"
                     else:
                         accept_wire(target, frame, identity)
                     if phase in {"WAIT_RECOVERY", "VERIFIED"}:
@@ -332,6 +398,13 @@ def invalid_fixtures(new_case):
                                 chunk = VECTORS["collision_data_0"]
                             target.receive(chunk)
                         target.drain()
+                setup_status = target.status(identity)
+                if phase is None or phase == "PENDING":
+                    assert setup_status is None, (name, setup_status)
+                else:
+                    assert setup_status is not None and setup_status.phase == phase, (
+                        name, "fixture setup did not reach prescribed phase", phase, setup_status
+                    )
                 while target.pull() is not None:
                     pass
                 cap = min(entry["local_cap"], CAP)
@@ -341,6 +414,12 @@ def invalid_fixtures(new_case):
                 assert handle == "-", (name, "unexpected offer")
                 assert target.status(identity) == before, (name, "state changed")
                 assert target.pull() is None, (name, "unexpected frame")
+                if pending_handle is not None:
+                    target.call("LIMITS", CAP, 16 * 1024**2)
+                    assert target.receive(VECTORS[manifest])[0] == "-"
+                    target.accept(pending_handle, identity)
+                    assert target.status(identity).phase == "RECEIVING"
+
 
 
 def additional(new_case):
@@ -351,9 +430,12 @@ def additional(new_case):
             offer = sender.pull()
             assert offer == VECTORS["manifest"]
             assert sender.pull() is None
+            assert receiver.request("IN", CONTEXT, "not valid Base64")[0] == "ERR"
+            assert receiver.request("ARM", "UNKNOWN_CUT")[0] == "ERR"
             receiver.receive(VECTORS["data_0"])
             assert receiver.status(identity) is None
             assert_empty_output(receiver, identity)
+            assert_no_allocated_destination(receiver)
             receiver.call("LIMITS", 170, 1024 * 1024)
             assert receiver.receive(offer)[0] == "-"
             receiver.call("LIMITS", 192, 1024 * 1024)
@@ -374,6 +456,14 @@ def additional(new_case):
             assert sender.pull() is None
             assert receiver.missing(identity) == [1]
             assert_empty_output(receiver, identity)
+            receiver.call("LIMITS", 170, 1024 * 1024)
+            assert receiver.status(identity).paused == "RESOURCES"
+            receiver.request("RETRY", CONTEXT, identity, "*")
+            assert receiver.pull() is None
+            receiver.call("LIMITS", 192, 1024 * 1024)
+            receiver.call("RESUME", CONTEXT, identity)
+            assert receiver.status(identity).paused == "-"
+            assert receiver.missing(identity) == [1]
             receiver.receive(VECTORS["same_object_other_budget"])
             assert receiver.status(identity).phase == "FAILED"
             assert receiver.status(identity).reason == "MANIFEST_CONFLICT"

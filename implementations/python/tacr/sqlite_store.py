@@ -140,6 +140,8 @@ class SQLiteStore:
 
     @contextmanager
     def _transaction(self):
+        if self._db is None:
+            raise StoreError("store is closed")
         try:
             self._db.execute("BEGIN IMMEDIATE")
             yield

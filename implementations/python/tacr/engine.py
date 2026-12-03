@@ -79,6 +79,7 @@ class Status:
     paused: str | None
     reason: str | None
     release_eligible: bool
+    completed_recovery_passes: int = 0
 
 
 @dataclass(slots=True)
@@ -99,6 +100,7 @@ class _Runtime:
     job: _ChunkJob | ObjectHash | None = None
     cache: bytes | None = None
     recovery_requested: bool = False
+    completed_recovery_passes: int = 0
     revalidating: bool = False
     paused: str | None = None
     failed_reason: str | None = None
@@ -183,6 +185,11 @@ class Engine:
     def set_limits(self, limits: Limits):
         self._store.check_limits(limits)
         self._limits = limits
+        for runtime in self._states.values():
+            record = runtime.record
+            if (record.phase in RECEIVE_ACTIVE and record.budget > limits.frame
+                    and runtime.paused is None):
+                runtime.paused = "resources"
 
     def _register(self, key, record):
         rt = _Runtime(record)
@@ -517,7 +524,7 @@ class Engine:
         return Status(r.phase, r.sender, validated, r.count, r.budget, r.revision,
                       r.phase in SUCCESS, r.phase is Phase.CONFIRMED,
                       rt.paused or ("restore" if rt.revalidating else None),
-                      r.reason, r.phase in TERMINAL - SUCCESS)
+                      r.reason, r.phase in TERMINAL - SUCCESS, rt.completed_recovery_passes)
 
     @_serialized
     def verified_output(self, context, transfer_id):
@@ -701,6 +708,7 @@ class Engine:
             raise SourceChanged("source SHA-256")
         else:
             rt.cache = encode_recovery(record.manifest, job.digests)
+            rt.completed_recovery_passes += 1
             rt.recovery_requested = False
             rt.controls |= _flag(Kind.RECOVERY_MANIFEST)
             rt.job = None
@@ -733,8 +741,7 @@ class Engine:
                 phase = Phase.RECEIVING
             if holes and phase is Phase.VERIFY_REPAIR:
                 phase = Phase.REPAIR
-            self._save(key, rt, replace(record, phase=phase, valid=job.mask,
-                                        revision=record.revision + (job.mask != record.valid)))
+            self._save(key, rt, replace(record, phase=phase, valid=job.mask))
             rt.job = None
             rt.revalidating = False
         else:

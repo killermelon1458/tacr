@@ -218,8 +218,10 @@ class PersistenceTests(unittest.TestCase):
                 with SQLiteStore(db) as store:
                     engine = Engine(store)
                     rt = engine._states[KEY]
+                    progress = engine.status(*KEY).progress
                     while rt.revalidating:
                         self.assertEqual(engine.step(), KEY)
+                    self.assertEqual(engine.status(*KEY).progress, progress)
                     expected_phase = {Phase.VERIFY_NORMAL: Phase.RECEIVING,
                                       Phase.VERIFY_REPAIR: Phase.REPAIR}.get(phase, phase)
                     self.assertEqual(engine.status(*KEY).phase, expected_phase)
@@ -300,10 +302,39 @@ class PersistenceTests(unittest.TestCase):
         incoming(engine, "request_recovery")
         self.assertIsNone(engine.step())
         self.assertIsNone(engine.pull())
+        self.assertEqual(engine.status(*KEY).completed_recovery_passes, 0)
         engine.resume(*KEY)
         work(engine)
         replies = {engine.pull()[1], engine.pull()[1]}
         self.assertIn(FRAMES["recovery_manifest"], replies)
+        self.assertEqual(engine.status(*KEY).completed_recovery_passes, 1)
+        for _ in range(3):
+            incoming(engine, "request_recovery")
+            self.assertIsNone(engine.step())
+            self.assertEqual(engine.pull()[1], FRAMES["recovery_manifest"])
+        self.assertEqual(engine.status(*KEY).completed_recovery_passes, 1)
+
+    def test_failed_rollback_closes_store_and_fails_later_operations_safely(self):
+        class FailingConnection:
+            def execute(self, _):
+                raise sqlite3.OperationalError("injected transaction failure")
+
+            def rollback(self):
+                raise sqlite3.OperationalError("injected rollback failure")
+
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            with SQLiteStore(Path(directory) / "state.db") as store:
+                store._db.close()
+                store._db = FailingConnection()
+                with self.assertRaisesRegex(StoreError, "rollback failed"):
+                    with store._transaction():
+                        self.fail("unsafe transaction was entered")
+                with self.assertRaisesRegex(StoreError, "store is closed"):
+                    with store._transaction():
+                        self.fail("closed store accepted work")
 
     def test_storage_full_rolls_back_admission(self):
         class SmallDB(SQLiteStore):

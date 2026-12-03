@@ -94,6 +94,22 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(incoming(engine, "same_object_other_budget").reason, "MANIFEST_CONFLICT")
         self.assertEqual(engine.status(*offer.key).phase, Phase.FAILED)
 
+    def test_lowered_live_frame_cap_pauses_without_request_loop(self):
+        engine = Engine()
+        key = admit(engine)
+        engine.retry(*key)
+        engine.set_limits(Limits(frame=170))
+        self.assertEqual(engine.status(*key).paused, "resources")
+        self.assertEqual(engine.status(*key).budget, 192)
+        engine.retry(*key)
+        self.assertIsNone(engine.pull())
+        self.assertEqual(incoming(engine, "data_0").reason, "phase")
+        engine.set_limits(Limits(frame=192))
+        self.assertEqual(engine.status(*key).paused, "resources")
+        engine.resume(*key)
+        self.assertIsNone(engine.status(*key).paused)
+        self.assertEqual(engine.pull()[1], FRAMES["request_all"])
+
     def test_fair_data_control_and_independent_transfers(self):
         ids = iter([MID, b"B" * 16])
         engine = Engine(id_factory=lambda _: next(ids))

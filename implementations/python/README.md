@@ -26,7 +26,7 @@ The package uses setuptools 61 or later to build.
 | `pull()` | Return at most one `(context, frame)` pair. Handoff clears that item of pending work. |
 | `missing(context, id)`, `retry(context, id, selection=None)` | Enumerate current holes in a receiving phase. Retry selects all holes by default, or the subset given by the application. It reoffers, requests recovery, resumes paused work, or reasserts completion as appropriate. |
 | `status(context, id)`, `verified_output(context, id)` | Query committed phase, progress, verification, confirmation and local reason. Get a read-only checked range view of an available verified object. Handle output I/O errors separately from historical transfer status. |
-| `resume(context, id)`, `set_limits(limits)` | Explicitly resume paused work under compatible resources. New limits affect subsequent input and admission. Restored active transfers recheck the new limits before service. |
+| `resume(context, id)`, `set_limits(limits)` | Explicitly resume paused work under compatible resources. A smaller frame cap pauses active receivers whose declared budget exceeds it. Restored active transfers also recheck limits before service. |
 | `cancel(context, id)`, `expire(context, id)` | Commit local abandonment or end the verification-confirmation wait. |
 | `release_output(context, id)`, `purge(context, id, release_output=False)` | Explicitly release verified storage or purge a retained terminal record. Purge may release its output when requested. An unconfirmed record in the active confirmation window can be expired before purge. |
 
@@ -36,9 +36,10 @@ reported once per pending incarnation. `TransferError` gives local refusal
 reasons such as `STALE_OFFER` and `RESOURCES`. I/O errors from explicit
 storage operations propagate as exceptions. Incoming malformed frames
 return diagnostics and have no wire reply. The `progress` field changes
-for committed advances, including durable invalidation. The application
+for a newly validated chunk or a forward durable phase transition. The application
 can use it with its own clock and policy; restore hides validation progress
-until revalidation has committed. Output views may become unavailable
+until revalidation has committed. `completed_recovery_passes` counts
+successful recovery list generations in the current engine incarnation. Output views may become unavailable
 after release or store closure.
 
 For a complete in-memory integration, run the example from the repository

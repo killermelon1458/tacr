@@ -10,19 +10,23 @@ import sys
 
 from tacr import Engine, FileSource, Limits, Phase, TransferError
 from tacr.sqlite_store import SQLiteStore
+from tacr.wire import indexes
 
 
 class FaultStore(SQLiteStore):
     """Inject only the explicitly requested durable cut or storage fault."""
 
     armed = None
+    armed_skip = 0
 
     def save(self, key, record):
         if ((self.armed == "CHUNK_DURABLE"
              and record.phase in {Phase.RECEIVING, Phase.REPAIR, Phase.VERIFY_NORMAL, Phase.VERIFY_REPAIR})
             or (self.armed == "SCAN_CHECKPOINT"
                 and record.phase in {Phase.REPAIR, Phase.VERIFY_REPAIR})):
-            self.kill()
+            if self.armed_skip == 0:
+                self.kill()
+            self.armed_skip -= 1
         super().save(key, record)
 
     @staticmethod
@@ -48,8 +52,6 @@ class Driver:
         self.offers = {}
         self.handle_count = 0
         self.send_id = None
-        self.recovery_passes = {}
-        self.recovery_caches = {}
         (root / "source").mkdir(exist_ok=True)
         (root / "export").mkdir(exist_ok=True)
 
@@ -80,16 +82,9 @@ class Driver:
                 self.engine.accept(offer)
             else:
                 self.engine.reject(offer)
-            del self.offers[args[0]]
             return ()
         if operation == "STEP":
-            key = self.engine.step()
-            if key is not None:
-                cache = self.engine._states[key].cache
-                if cache is not None and cache is not self.recovery_caches.get(key):
-                    self.recovery_passes[key] = self.recovery_passes.get(key, 0) + 1
-                    self.recovery_caches[key] = cache
-            return (int(key is not None),)
+            return (int(self.engine.step() is not None),)
         if operation == "PULL":
             outgoing = self.engine.pull()
             if outgoing is None:
@@ -102,9 +97,12 @@ class Driver:
             self.engine.set_limits(self.limits)
             return ()
         if operation == "ARM":
-            cut, = args
+            cut, *rest = args
             if cut not in {"CHUNK_DURABLE", "SCAN_CHECKPOINT"}:
                 raise ValueError("unknown cut")
+            if len(rest) > 1 or (rest and int(rest[0]) < 0):
+                raise ValueError("invalid cut skip")
+            self.store.armed_skip = int(rest[0]) if rest else 0
             self.store.armed = cut
             return ()
         if operation == "CLOSE":
@@ -137,14 +135,20 @@ class Driver:
             return (output.length,)
         if operation == "PURGE":
             self.engine.purge(*key, release_output=True)
-            self.recovery_passes.pop(key, None)
-            self.recovery_caches.pop(key, None)
             return ()
         if operation == "DAMAGE":
             self.store.damage(key, int(args[2]), b64decode(args[3], validate=True))
             return ()
         if operation == "PASSES":
-            return (self.recovery_passes.get(key, 0),)
+            status = self.engine.status(*key)
+            if status is None or not status.sender:
+                raise TransferError("WRONG_STATE")
+            return (status.completed_recovery_passes,)
+        if operation == "PENDING":
+            runtime = self.engine._states[key]
+            if not runtime.record.sender or runtime.record.phase is not Phase.OFFERED:
+                raise TransferError("WRONG_STATE")
+            return (",".join(map(str, indexes(runtime.pending))) or "-",)
         action = {"SOLICIT": self.engine.request_manifest, "RESUME": self.engine.resume,
                   "CANCEL": self.engine.cancel, "EXPIRE": self.engine.expire}.get(operation)
         if action is None:
@@ -168,6 +172,11 @@ def main():
                 response = ("OK", *driver.operation(operation, arguments))
             except (TransferError, KeyError) as error:
                 response = ("ERR", str(error) if isinstance(error, TransferError) else "NOT_FOUND")
+            except (IndexError, ValueError):
+                response = ("ERR", "INVALID_ARGUMENT")
+            except OSError as error:
+                print(f"{operation}: {error}", file=sys.stderr, flush=True)
+                response = ("ERR", "IO")
             print("\t".join(map(str, response)), flush=True)
             if operation == "CLOSE":
                 break
