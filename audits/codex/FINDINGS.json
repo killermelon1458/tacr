@@ -1,0 +1,543 @@
+{
+  "specification": "TACR V1 Draft 1",
+  "findings": [
+    {
+      "id": "TACR-001",
+      "title": "Undetected transfer-ID corruption can complete the wrong transfer",
+      "severity": "High",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§§1, 2, 3.7, 4"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§§1, 2.4"
+        },
+        {
+          "document": "SPECIFICATION.md",
+          "sections": "§§1, 3, 4"
+        },
+        {
+          "document": "STORAGE_AND_PERSISTENCE.md",
+          "sections": "§3 step 6"
+        }
+      ],
+      "description": "Two offers for the same object have identical COMPLETE payloads. The only transfer binding is the ID in a header protected by CRC-32C.",
+      "normative_requirements": "The sender records a matching COMPLETE durably and may release the source. The receiver records confirmation on a matching ACK. Matching uses the retained digest, role and state.",
+      "reproduction": "Use the two IDs in directed-wire-cases.json in one context for the same object. A completes while B remains OFFERED at the sender without a verified receiver. Apply the fixture’s ID-only bit flips to A’s COMPLETE. The original trailer still matches and B’s retained digest equals the payload. The corresponding ACK mutation also passes the B digest check when B is VERIFIED.",
+      "expected_behavior": "A genuine success assertion for A cannot complete B because of corruption in delivery under the stated trust model.",
+      "actual_behavior": "B durably enters SENT_COMPLETE and may release the source. The original assertion was genuine for A. The draft does not explicitly require protection of the received assertion’s transfer binding beyond the frame CRC.",
+      "consequences": "B can permanently stop serving data although its receiver needs it. A substituted ACK can also record confirmation prematurely. The reproduced path does not cause the receiver to expose unverified bytes.",
+      "recommended_correction": "Replace the 32-byte COMPLETE and COMPLETE_ACK payload with SHA-256 of the exact 28-byte canonical header (P=32) followed by the retained whole-object digest. Validate by recomputing it for the current type and ID and comparing before any state mutation. Retain digest and B as before. Keep the frame CRC and explicitly scope this check to accidental corruption. Application routing and any required authenticity remain external.",
+      "alternative_corrections": "Require the application to integrity-protect the received binding of control frames to their type, ID and context. This preserves bytes but restricts which channels can carry unprotected TACR.",
+      "implementation_complexity": "One short SHA computation per terminal message and revised golden vectors. Message lengths and retained state stay the same.",
+      "regression_tests": [
+        "Deliver the fixture’s unchanged original A assertion and its CRC-preserving altered ID to B. Only A completes.",
+        "Repeat for ACK, altered type, same digest under two IDs, correct duplicate after source deletion, and empty objects."
+      ]
+    },
+    {
+      "id": "TACR-002",
+      "title": "An undetected recovery-list corruption can pin an impossible repair",
+      "severity": "High",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§§2, 3.5–3.6, 4"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§§2.2–2.3"
+        },
+        {
+          "document": "RESOURCE_LIMITS.md",
+          "sections": "V1 capacity"
+        },
+        {
+          "document": "SPECIFICATION.md",
+          "sections": "§§1–3"
+        }
+      ],
+      "description": "The first looked-up recovery list is committed after shape and CRC checks. Only comparison with that list determines whether a replacement may be installed.",
+      "normative_requirements": "Accept one full list after durable authorization, invalidate all mismatching chunks, fail on a different subsequent valid list, and require replacements to pass SHA and CRC.",
+      "reproduction": "Run the supplied collision to produce an ordinary mismatch at index 0. Deliver the audit list whose last digest was altered without changing its trailer. It invalidates the clean index 2. A correct DATA[2] cannot match the pinned digest; the unaltered original list delivered later provokes terminal conflict.",
+      "expected_behavior": "One accidental list corruption can be discarded and a later correct response can start the single repair phase.",
+      "actual_behavior": "One CRC-valid alteration can create permanent nonprogress despite valid retransmission. Correct late metadata cannot displace the accepted list.",
+      "consequences": "Recoverable corruption becomes terminal failure or expiry. Authoritative whole-object SHA still prevents silent receiver success.",
+      "recommended_correction": "Append a 32-byte strong check inside the recovery payload. Define it as SHA-256 over the canonical 28-byte header (including P=40+32N) followed by start/count/list, excluding the check and trailer. Verify it before list commitment or conflict handling. Change recovery total to 72+32N; update every budget formula and vector consistently.",
+      "alternative_corrections": "Bind the recovery list through a commitment in a trusted ordinary manifest. That option also detects substitutes with recomputed checks, but adds sender setup hashing or metadata and changes MANIFEST capacity. A strong check has no authenticity role against a party that can recompute it.",
+      "implementation_complexity": "One sequential SHA over the recovery metadata and 32 extra frame bytes. No additional message type, round trip, persistent list or recovery phase.",
+      "regression_tests": [
+        "Reject the audit’s CRC-valid altered list without changing state, then accept a valid copy and repair only index 0.",
+        "Flip the check or binding header and recompute CRC; reject. Test nonempty recovery capacity at B=104 and one byte below."
+      ]
+    },
+    {
+      "id": "TACR-003",
+      "title": "Admission by ID can accept a different offer than the application reviewed",
+      "severity": "High",
+      "confidence": "High confidence",
+      "affected_documents": [
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§2.1"
+        },
+        {
+          "document": "SPECIFICATION.md",
+          "sections": "§§1, 4–5"
+        },
+        {
+          "document": "RESOURCE_LIMITS.md",
+          "sections": "Resource policy"
+        },
+        {
+          "document": "IMPLEMENTATION_GUIDE.md",
+          "sections": "Example API"
+        }
+      ],
+      "description": "Pending offers are bounded and surfaced to the application. Offer lifetime, identity and handling of different bytes for a pending key are unspecified. The illustrative API accepts a key and destination only.",
+      "normative_requirements": "An unknown valid MANIFEST creates an offer event. The application decides admission based on metadata, and acceptance revalidates offered bytes and reserves resources.",
+      "reproduction": "Notify app of manifest M1 for key K, then receive M2 for K before the app acts. M2 has another digest and fits the same destination/quotas. A last-offer cache can revalidate M2 and accept it on accept(K) although the application reviewed M1. A first-offer cache would accept M1 or treat the call as stale.",
+      "expected_behavior": "Explicit admission is bound to precisely the application-reviewed immutable manifest instance.",
+      "actual_behavior": "The draft does not specify the identity of the offer being revalidated when the application acts by key.",
+      "consequences": "A receiver may commit a different object, metadata or destination association from the one authorized; endpoints can disagree on which manifest was admitted.",
+      "recommended_correction": "An offer event MUST carry an opaque offer handle bound to one context, ID and canonical payload or its fingerprint. Admission and rejection consume the handle, or fail stale if it no longer identifies that offer. Different pre-admission offers MUST NOT replace the accepted content behind an existing handle. Reserve quota and revalidate the exact reviewed bytes immediately before commitment.",
+      "alternative_corrections": "For a key-only API, pin the notified offer and require explicit invalidation before notifying a new one; include a generation to reject delayed application decisions.",
+      "implementation_complexity": "One bounded handle per retained offer and stale-decision path. No wire change.",
+      "regression_tests": [
+        "Two different valid offers before accept; expired/evicted handle; identical duplicates; role collision and simultaneous accept calls."
+      ]
+    },
+    {
+      "id": "TACR-004",
+      "title": "Manifest conflict classification depends on incompatible budget rules",
+      "severity": "Medium",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§§1, 3.1, 4 steps 2–4"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§2.4"
+        },
+        {
+          "document": "RESOURCE_LIMITS.md",
+          "sections": "V1 capacity"
+        }
+      ],
+      "description": "Known-transfer frames must fit retained B before contextual handling, but a structurally valid same-key MANIFEST with a different layout is expressly a terminal conflict.",
+      "normative_requirements": "Ignore invalid MANIFEST. Fail an active accepted receiver on a different valid MANIFEST. Validate a candidate’s own B against its layout.",
+      "reproduction": "Under a local cap of at least 96, accept the 92-byte empty offer with B=92 and delay its verification. Deliver the 96-byte one-chunk same-key candidate in the audit fixture, whose own B is 96.",
+      "expected_behavior": "All implementations apply the same validity predicate and produce the same state transition.",
+      "actual_behavior": "Retained-B-first drops the candidate. Validated-manifest conflict wording can be read as requiring terminal failure on the same bytes.",
+      "consequences": "Different local outcome on the same traffic, including a receiver that fails where another can finish.",
+      "recommended_correction": "For conflict classification only, parse same-key MANIFEST under the global/local actual-frame cap and candidate-declared B. In an active accepted receiver, a canonically valid different payload is a conflict even when larger than retained B. All other known-transfer types remain bounded by retained B. Do not allocate metadata or object storage to compare candidates.",
+      "alternative_corrections": "Prefer retained B as the universal limit and explicitly define an over-retained-B MANIFEST as ineligible for conflict; this is smaller and retains the original transfer on such a collision.",
+      "implementation_complexity": "A single explicit validation branch or conflict-definition restriction. No wire expansion.",
+      "regression_tests": [
+        "Deliver same-key different MANIFEST with valid own budget on either side of retained B, over local cap, malformed, terminal and wrong-role."
+      ]
+    },
+    {
+      "id": "TACR-005",
+      "title": "Retry after repair invalidation needs an explicit new-selection event",
+      "severity": "Medium",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§§2.1–2.3, 3 retry matrix"
+        },
+        {
+          "document": "STORAGE_AND_PERSISTENCE.md",
+          "sections": "§§2–4"
+        },
+        {
+          "document": "SPECIFICATION.md",
+          "sections": "§§4–5"
+        }
+      ],
+      "description": "All repair holes lose their A bits. The default retry only replays authorized missing indexes. The same gap can occur after a crash before the first authorization or an optional restore revalidation.",
+      "normative_requirements": "Only the application selects new indexes. Repair atomically clears V and A for invalidated indexes. No request is generated for previously unselected indexes via default retry.",
+      "reproduction": "Request and receive all three sample chunks including the CRC collision. Scan clears V[0] and A[0], then crash before app sees repair. Restore and invoke default retry even with all frames delivered. No REQUEST_DATA is generated until the application discovers the need for a fresh selection.",
+      "expected_behavior": "Restore exposes a deterministic indication that transfer progress needs a new application selection, including first selection and repair.",
+      "actual_behavior": "A default retry is correctly a no-op, but a receiver is only required to expose counts and verified/confirmed status. It can lack a specified query or outcome for currently selectable holes and durable attention after restore.",
+      "consequences": "A generic application loop that relies on retry can stall indefinitely before expiry. The wire authorization mechanism itself continues to accept legitimately delayed authorized DATA.",
+      "recommended_correction": "Expose a bounded way to enumerate/select missing indexes and a queryable needs-selection condition when missing work has no retryable authorized index. Recompute that condition after admission, repair invalidation, restore and progress. State that the app MUST select each needed index eventually, including newly invalidated ones. An app-supplied persistent selection policy MAY regenerate selection automatically.",
+      "alternative_corrections": "Require callers to supply a selection on every retry and eliminate underspecified default retry. A caller still needs a query or selection policy.",
+      "implementation_complexity": "Small local API contract and restore coverage. Retains app pacing and no wire changes.",
+      "regression_tests": [
+        "Restore before first authorization and immediately after repair invalidation. Default retry emits nothing and exposes selection need. App selects holes, rejects stale same-CRC repair DATA, then completes."
+      ]
+    },
+    {
+      "id": "TACR-006",
+      "title": "Restore and generic storage need a shared recovery commit contract",
+      "severity": "Medium",
+      "confidence": "High confidence",
+      "affected_documents": [
+        {
+          "document": "ARCHITECTURE.md",
+          "sections": "§§B, C, E"
+        },
+        {
+          "document": "STORAGE_AND_PERSISTENCE.md",
+          "sections": "§§1–4, especially §3 steps 3–5 and §4"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§§2.2–2.3"
+        }
+      ],
+      "description": "Durable progress lives in generic reconstruction, while phase and authorization belong to V1. The package requires atomic changes spanning these records without defining the preconditions for composition or the observable result of optional repair revalidation on restore.",
+      "normative_requirements": "Persist list before scan. Publish repair phase and V/A invalidation atomically or via journal. Restore validates invariants and may revalidate V. Repair never reverts to normal.",
+      "reproduction": "Combine a generic adapter that individually commits V with one that individually commits V1 phase. Interrupt between commits. Old SCAN with cleared V or REPAIR with uncleared V does not equal either required snapshot. In REPAIR a later storage bit flip can leave V marked, while different adapters may keep that bit or clear it before retry.",
+      "expected_behavior": "Restored records expose an entire pre- or post-transition invariant. Optional restore revalidation has explicit rules for invalidated ranges and verified history.",
+      "actual_behavior": "The required atomicity is clear, but no portable shared commit/replay boundary or table of restored invariants specifies how to obtain it with independently provided backends.",
+      "consequences": "Implementers must invent integration decisions. Mixed generations or ambiguous REPAIR restore can stall or cause avoidable terminal failure. Final SHA still gates publication.",
+      "recommended_correction": "Require one logical checkpoint for phase plus the affected progress, authorization and metadata. Define adapter semantics as commit returning old-or-new recoverable state, or a journal that deterministically finishes/rolls back before input. Validate phase-specific invariants on open. If an optional repair revalidation finds a known invalid range in REPAIR or VERIFY_REPAIR, commit REPAIR with that V/A cleared, retain the existing list and request again; read errors follow the documented IO path. The generic checkpoint accepts opaque caller metadata and has no V1 semantics.",
+      "alternative_corrections": "Keep one application-provided metadata transaction including both bitmaps and phase; byte durability may remain a separate ordered barrier.",
+      "implementation_complexity": "Explicit adapter contract and fault-injection cases, with no mandated backend, filesystem or on-disk format.",
+      "regression_tests": [
+        "Interrupt each journal and barrier step; reject invalid mixed-generation records; resume validated return to REPAIR without repeating ordinary verification."
+      ]
+    },
+    {
+      "id": "TACR-007",
+      "title": "Source and destination cleanup lack a restart-safe ownership contract",
+      "severity": "Medium",
+      "confidence": "High confidence",
+      "affected_documents": [
+        {
+          "document": "STORAGE_AND_PERSISTENCE.md",
+          "sections": "§§2, 3 steps 1, 5–6, 4–5"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§§1, 2.4, 3"
+        }
+      ],
+      "description": "Terminal records can discard active storage references immediately. The package specifies commit-before-release, but omits who resumes a release after a crash and how it remains bound to the original allocation.",
+      "normative_requirements": "Retain a compact sender tombstone, permit release only after durable success or explicit abandonment, and do not delete output solely upon ACK. Persist expiry/cancel before deleting active storage.",
+      "reproduction": "Use an engine-owned source snapshot. Commit SENT_COMPLETE, compact away the source reference, then crash before deletion. An ACK after restart works but no record locates the snapshot. Alternatively retry an outstanding deletion by a pathname that has since been reused.",
+      "expected_behavior": "Crash recovery can finish explicitly authorized cleanup without deleting a new object or published output.",
+      "actual_behavior": "Applications may build a separate durable ownership ledger, use deterministic per-transfer storage names, or leak resources; the adapter contract does not distinguish these modes. Source release after local FAILED is also unclear.",
+      "consequences": "Leaked reservations can block later transfers. Unsafe release retries can delete unrelated storage if an adapter equates a name with stable object identity.",
+      "recommended_correction": "Identify the application or adapter as cleanup owner at allocation. For engine-owned bytes, keep a durable identity and idempotent release intent before dropping the last owner reference. Clear intent after release is durable; replay it on restore using a non-reassignable storage identity or generation. Allow release after durable local FAIL or ABANDON without implying sender success. Never release published receiver bytes via tombstone purge.",
+      "alternative_corrections": "For entirely app-owned storage, expose durable terminal status and require the app to retain its own release record. Engine does not delete app-owned artifacts.",
+      "implementation_complexity": "One durable cleanup intent per engine-owned allocation in flight, or use the application’s existing ledger. No network state.",
+      "regression_tests": [
+        "Crash before and after terminal record, release, lease resumption, app handoff, purge, and retry with a path reused for a different allocation."
+      ]
+    },
+    {
+      "id": "TACR-008",
+      "title": "Fairness and eventual delivery are not defined per outstanding obligation",
+      "severity": "Medium",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "SPECIFICATION.md",
+          "sections": "§1"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§§1, 3–4"
+        },
+        {
+          "document": "TEST_REQUIREMENTS.md",
+          "sections": "§§4, 7"
+        }
+      ],
+      "description": "The necessary conditions mention delivery of repeated valid messages and fair application scheduling, while sender ascending choice and control precedence can starve an index or job within a regularly serviced transfer.",
+      "normative_requirements": "Service pending responses eventually, subject to resources. App configures finite deadlines and may extend them explicitly. Ascending DATA index is recommended.",
+      "reproduction": "Keep indexes 0 and 1 pending initially. Deliver a duplicate or retry of the old request for 0 immediately before each pull. A strict minimum-index pull always sends 0. Separately, deliver correct packets only after the finite active deadline. Every packet can have a finite delay, yet the receiver is already terminal.",
+      "expected_behavior": "Continued scheduling within the admissible lifetime guarantees eventual service and a successful delivery opportunity for each still-obligated response, conditional on the application and path.",
+      "actual_behavior": "A naïve application can service both directions and all transfers while the draft’s recommended index selection never services 1. The text does not make the quantification and time window explicit.",
+      "consequences": "Different conforming schedulers may complete or starve on the same input pattern. A fixed deadline cannot guarantee success for arbitrary finite delay.",
+      "recommended_correction": "Require fair service of continuously pending indexes and nonterminal control/work classes per transfer. A cyclic cursor over pending indexes is sufficient for DATA. State liveness conditional on repeated pulls, fresh receiver selections and retries per outstanding obligation, eventual successful delivery of both its initiating message and a resulting response, and sufficient active/confirmation deadlines and retention. No guarantee extends past expiry or purge.",
+      "alternative_corrections": "A single fair FIFO of distinct indexes plus coalescing meets fairness, at higher queue metadata cost.",
+      "implementation_complexity": "One cursor or an equivalent scheduler rule and deterministic fairness tests. Timers remain application-owned.",
+      "regression_tests": [
+        "Inject repeated low-index and MANIFEST requests while high indexes are pending, and apply fair pulls; test delays inside and outside active/confirmation/retention windows."
+      ]
+    },
+    {
+      "id": "TACR-009",
+      "title": "Pending output lacks a handoff-time validity rule",
+      "severity": "Medium",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "intro, §§1, 2.1–2.4, 3"
+        },
+        {
+          "document": "STORAGE_AND_PERSISTENCE.md",
+          "sections": "§3 steps 2, 4, 6"
+        }
+      ],
+      "description": "Retry output can be deferred and rules describe the time of selection. There is no universal rule for revalidating a pending intent when state changes before pull.",
+      "normative_requirements": "Never generate receiver requests for already valid chunks. Sender discards jobs on terminal transition. VERIFIED resends COMPLETE and CONFIRMED has only specified duplicate-MANIFEST behavior.",
+      "reproduction": "Receiver with A[0] set schedules retry for index 0. A delayed valid DATA[0] commits before pull. Alternatively queue COMPLETE, receive a valid ACK to an earlier COMPLETE, or expire confirmation before pull.",
+      "expected_behavior": "Current state determines whether an engine-owned pending intent is still eligible. Already handed-off frames may arrive late independently.",
+      "actual_behavior": "An eager encoder may hand out a snapshotted stale request or COMPLETE while a lazy encoder removes it. A stale async result can also target a purged and re-admitted key.",
+      "consequences": "Unnecessary payload and contradictory state behavior, particularly when an app assumes expiry means no new assertions are handed out.",
+      "recommended_correction": "At handoff, under transition serialization, intersect pending requested bits with currently missing bits and current-phase eligible selections; drop an empty result. Drop work and frames whose phase or record incarnation no longer permits the output. Clear queued COMPLETE on confirmation/expiration, then allow only explicitly specified triggers to enqueue another. Handoff is the boundary beyond which the app may still deliver a stale frame.",
+      "alternative_corrections": "A strict design could encode only within pull and store replaceable intents, avoiding a full frame revalidation path.",
+      "implementation_complexity": "One phase/generation check, a bitmap intersection and two cleanup rules. No extra wire state or revocation mechanism.",
+      "regression_tests": [
+        "Commit DATA between selection and pull; ACK, expire, cancel, purge or finish during output generation; late delivery of a frame handed off before each transition."
+      ]
+    },
+    {
+      "id": "TACR-010",
+      "title": "Optional SHA-list caching permits repeated full-source work",
+      "severity": "Medium",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§1 OFFERED table and §3"
+        },
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§3.5"
+        },
+        {
+          "document": "RESOURCE_LIMITS.md",
+          "sections": "Resource policy"
+        },
+        {
+          "document": "IMPLEMENTATION_GUIDE.md",
+          "sections": "Storage adapters"
+        }
+      ],
+      "description": "Coalescing covers concurrent generation, but a recovered copy handed off or dropped can be discarded and then recomputed from the entire source on every subsequent REQUEST_RECOVERY.",
+      "normative_requirements": "Sender may regenerate or cache the list. Pending outputs and generation are bounded. Receiver reserves worst-case recovery resources.",
+      "reproduction": "At B=1,048,576 and C=1,048,540, a 32-byte valid request may trigger hashing 34,356,461,640 source bytes. Wait until response handoff before delivering another copy. Active deadlines and per-call CPU limits do not bound this repeated per-request cost to a metadata operation.",
+      "expected_behavior": "Ordinary recovery retries consume bounded metadata IO and budgeted output without repeating a whole-source pass each time within one live sender incarnation.",
+      "actual_behavior": "Both cache and complete regeneration per request are allowed.",
+      "consequences": "A valid duplicate pattern or lost replies can consume disproportionate CPU and IO and can crowd out other transfers.",
+      "recommended_correction": "Reserve a bounded sender recovery-list backing resource in admission. Cache the list on its first successful generation until active transfer termination within a process incarnation; repeat requests reuse it and coalesce output. Regeneration after restart MAY occur only once per incarnation; a durable cache is optional.",
+      "alternative_corrections": "Rate-limit regeneration via an app-supplied budget with explicit paused state and fair eventual retries, preserving bounded storage at higher operational complexity.",
+      "implementation_complexity": "One potentially storage-backed list reserved from existing per-transfer quotas. A bound on whole-source recomputation between restarts.",
+      "regression_tests": [
+        "Repeated request after each handoff, duplicate during hashing, loss after handoff, bounded cache quota and restart with/without persisted cache."
+      ]
+    },
+    {
+      "id": "TACR-011",
+      "title": "Bounded work rules do not define the supported granularity",
+      "severity": "Medium",
+      "confidence": "High confidence",
+      "affected_documents": [
+        {
+          "document": "RESOURCE_LIMITS.md",
+          "sections": "Resource policy"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§3"
+        },
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§4 validation order"
+        },
+        {
+          "document": "IMPLEMENTATION_GUIDE.md",
+          "sections": "Example API and synchronous guidance"
+        }
+      ],
+      "description": "One-frame pull bounds output count, but CRC of a full frame, DATA construction, recovery/manifest hashing and blocking IO have distinct work bounds.",
+      "normative_requirements": "Bound CPU per scheduling operation or expose incremental jobs. Guide allows a synchronous implementation that documents maximum blocking and uses app workers.",
+      "reproduction": "Set B large enough to process a near-limit DATA frame. A synchronous implementation hashes all B bytes on its only pull call or hashes an entire L for recovery. Another implementation requires repeated work calls before pull can complete.",
+      "expected_behavior": "The application knows which operations may process O(B) and which are required to yield, with deterministic resume semantics.",
+      "actual_behavior": "The draft gives neither a unit for work nor an explicit distinction between a single bounded frame and a multi-frame or whole-object job.",
+      "consequences": "Implementers can satisfy different interpretations of bounded work, leaving application integrations unpredictable under RAM/CPU or time limits.",
+      "recommended_correction": "Document and enforce maximum accepted frame size and maximum frames per call. Allow one O(B) codec or exact-frame operation per call subject to documented capacity. Whole-object preparation, verification, scan and recovery generation MUST be schedulable as bounded byte/IO work units or explicit caller-run jobs with equivalent pacing and cancellable publication. Document whether IO can block.",
+      "alternative_corrections": "For device profiles requiring strict latency, use incremental one-frame operations as well; avoid mandating that API for all profiles.",
+      "implementation_complexity": "Clarifies testable units and job boundaries. No threading requirement, wire field or timing loop.",
+      "regression_tests": [
+        "Bound or count bytes processed per work step on large layouts, pause/retry midjob, cancel before publication, and maintain fairness while oversized inputs are discarded."
+      ]
+    },
+    {
+      "id": "TACR-012",
+      "title": "Live capacity changes have no explicit restore policy",
+      "severity": "Medium",
+      "confidence": "High confidence",
+      "affected_documents": [
+        {
+          "document": "RESOURCE_LIMITS.md",
+          "sections": "V1 capacity and Resource policy"
+        },
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§1"
+        },
+        {
+          "document": "STORAGE_AND_PERSISTENCE.md",
+          "sections": "§§2, 4–5"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§3"
+        }
+      ],
+      "description": "A restore must validate original metadata and apply post-restart app policies. The handling of tighter current limits that make a previously accepted transfer unserviceable is unspecified.",
+      "normative_requirements": "Known frames cannot exceed B or local cap. Active state must not be silently evicted, B is immutable, and resources must be bounded.",
+      "reproduction": "Accept B=1 MiB, then restart with a 64 KiB local cap and a 128 KiB required DATA frame. Retained state is valid, but a peer can never reach completion through the new cap. Similar conflict occurs when many retained records exceed a reduced total limit.",
+      "expected_behavior": "Expose paused or explicit failure status and preserve immutable metadata, subject to safe bounded restore.",
+      "actual_behavior": "An implementation can keep a permanently silent active transfer, reject restore, or fail locally without a defined canonical outcome. The rules address smaller transports but not changed local engine limits.",
+      "consequences": "Potential prolonged silent interruption and different resource consumption after otherwise valid restart.",
+      "recommended_correction": "Validate persisted layout against format and original B first. If current policy cannot service it, do not make it active: report capacity-paused or an explicit policy failure and require application action. Restore or lazily index records within configured metadata limits; do not mutate B or silently erase old valid records.",
+      "alternative_corrections": "Require configuration to retain old capacity for live transfers until they terminate; reject tighter limits on startup and explain why.",
+      "implementation_complexity": "Small local state/reporting path or configuration preflight; no negotiation.",
+      "regression_tests": [
+        "Restart with lower B cap and lower aggregate record quota. Expose paused/failure and confirm resumability after restoring original capacity when policy supports pause."
+      ]
+    },
+    {
+      "id": "TACR-013",
+      "title": "File-adapter requirement exceeds the platform-neutral protocol contract",
+      "severity": "Low",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "ARCHITECTURE.md",
+          "sections": "§C"
+        },
+        {
+          "document": "STORAGE_AND_PERSISTENCE.md",
+          "sections": "§§1, 5"
+        },
+        {
+          "document": "SPECIFICATION.md",
+          "sections": "§§1, 5"
+        }
+      ],
+      "description": "The normative architecture says to support ordinary files and memory-backed fixtures. The storage contract permits app-supplied abstractions and treats file/database adapters as choices.",
+      "normative_requirements": "Provide exact ranges, durable commits for resumable claims, and no particular platform or persistence technology requirement.",
+      "reproduction": "An embedded target implements conforming persistent flash storage with bounded positional IO but has no filesystem, while its simulator supplies memory fixtures.",
+      "expected_behavior": "A deployment with the required abstract storage semantics can conform.",
+      "actual_behavior": "A strict reading makes an ordinary-file adapter mandatory, while a capability-based reading accepts raw flash.",
+      "consequences": "Unnecessary adapter qualification and different conformance claims.",
+      "recommended_correction": "Require exact, bounded positional IO and declared durability through the abstract interfaces. Require a memory-backed qualification harness and at least one persistent adapter for a resumable conformance claim. Explicitly make ordinary-file, DB and flash implementations optional.",
+      "alternative_corrections": "Treat the reference to ordinary files solely as an example of valid backing.",
+      "implementation_complexity": "Removes an adapter class from mandatory implementation scope without relaxing persistence.",
+      "regression_tests": [
+        "Qualify a non-filesystem adapter against the same barrier, bounds, restart and publication tests."
+      ]
+    },
+    {
+      "id": "TACR-014",
+      "title": "Package description assigns chunk selection to the wrong endpoint",
+      "severity": "Low",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "README.md",
+          "sections": "opening paragraph"
+        },
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§3.1"
+        },
+        {
+          "document": "STATE_MACHINE.md",
+          "sections": "§§1, 2.1"
+        },
+        {
+          "document": "IMPLEMENTATION_GUIDE.md",
+          "sections": "Example API"
+        }
+      ],
+      "description": "The README attributes chunk-size selection to the receiver. The sender has already created the immutable layout before the receiver can see it.",
+      "normative_requirements": "The sender prepares C and B before offering the immutable MANIFEST. The receiver admits or rejects and selects requested indexes.",
+      "reproduction": "A reader implementing the README waits for a receiver choice of C. The peer sends only a request bitmap for the layout already offered.",
+      "expected_behavior": "Describe one owner for each decision and no wire negotiation.",
+      "actual_behavior": "Narrative and normative behavior disagree, although README authority rules allow the conflict to be resolved.",
+      "consequences": "Risk of a stalled or undocumented pre-negotiation in an implementation that uses the README as API guidance.",
+      "recommended_correction": "Describe sender-proposed fixed chunk size, explicit receiver admission and receiver-selected requested indexes. Application may coordinate values out of band.",
+      "alternative_corrections": "Keep the prose neutral on selection ownership and point to §3.1.",
+      "implementation_complexity": "Documentation only.",
+      "regression_tests": [
+        "Review that create_send establishes C before offer and accept cannot rewrite C."
+      ]
+    },
+    {
+      "id": "TACR-015",
+      "title": "The bundled verifier accepts drift outside the pinned positive fixture set",
+      "severity": "Low",
+      "confidence": "Confirmed",
+      "affected_documents": [
+        {
+          "document": "TEST_REQUIREMENTS.md",
+          "sections": "§§1, 3, 9"
+        },
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§§1, 3.4"
+        },
+        {
+          "document": "tools/verify_vectors.py",
+          "sections": "main, type-4 and invalid-fixture branches"
+        },
+        {
+          "document": "VALIDATION_REPORT.md",
+          "sections": "Results"
+        }
+      ],
+      "description": "The generator and verifier share key expectations and a SHA provider. In the positive type-4 branch the verifier tests width and unused bits but never tests that at least one bit is set. It validates draft structure, not exact rejection stages and not contextual behavior.",
+      "normative_requirements": "Valid REQUEST_DATA has a nonempty selection. Negative fixtures exercise specific constraints; freeze requires independent implementation qualification.",
+      "reproduction": "In an in-memory copy of positive request_0, replace the payload with 00, replace decoded indexes with an empty list, and recompute CRC. The verifier’s type-4 predicates all hold; current checked-in positive data is correct and generator --check would identify drift.",
+      "expected_behavior": "An independent verifier refuses a supposedly positive all-zero request and checks the intended reason for targeted negative cases.",
+      "actual_behavior": "The positive-branch assertion accepts a semantically invalid sample. Error-stage classification for the structural cases is only used to decide which fixtures to run.",
+      "consequences": "A future generator/verifier pair could agree on bad golden data. Current package results remain valid within their stated scope.",
+      "recommended_correction": "Add nonempty positive mask checks, known transfer budget and frame shape checks for all relevant types, and require a single intended failing predicate for isolated negatives. Independently regenerate semantic expectations from object bytes and add context-level tests outside the fixture verifier.",
+      "alternative_corrections": "Keep the fixture verifier structurally limited and label that scope, while routing semantic verification through an independent qualification harness.",
+      "implementation_complexity": "Small script changes and a mutation-test case. No change to production protocol.",
+      "regression_tests": [
+        "In-memory all-zero positive-frame substitution with valid CRC; short, trailing, high-bit, and bad budget mutations; intentional negative label mismatch."
+      ]
+    },
+    {
+      "id": "TACR-016",
+      "title": "Fixed pagination scaffolding has a measurable current cost",
+      "severity": "Informational",
+      "confidence": "Open design question",
+      "affected_documents": [
+        {
+          "document": "WIRE_FORMAT.md",
+          "sections": "§§3.1, 3.6"
+        },
+        {
+          "document": "RESOURCE_LIMITS.md",
+          "sections": "V1 capacity"
+        },
+        {
+          "document": "FUTURE_EXTENSIONS.md",
+          "sections": "Manifest pagination"
+        }
+      ],
+      "description": "V1 serializes zero start and fixed count in both lists despite forbidding subsets and requiring a different version for changed semantics.",
+      "normative_requirements": "Ordinary start is zero and count agrees with N. Recovery start is zero and count is known from the retained layout.",
+      "reproduction": "For a one-chunk original draft at B=96, both list forms are legal. Their 8-byte fixed pairs occupy 16 bytes across the ordinary and exceptional responses and add shape checks.",
+      "expected_behavior": "If retained, each field has one canonical value and is validated. If removed before freeze, all peers apply the revised shape.",
+      "actual_behavior": "The fields are unambiguous but promise no V1 extension compatibility.",
+      "consequences": "Minor wire and qualification overhead; choosing otherwise affects the provisional wire format.",
+      "recommended_correction": "Optional before freeze: omit both fixed pairs, deriving ordinary and recovery list size from N. Recalculate lengths, minima and tests together with any recovery strong-check change.",
+      "alternative_corrections": "Keep the current fields as a defensive count check, and defer the omission indefinitely once deployed.",
+      "implementation_complexity": "Fewer scalar checks and 8 bytes saved per list, at the expense of fixture churn and a wire decision now.",
+      "regression_tests": [
+        "Regenerate all manifests and cap boundaries under the selected shape, including extra or missing entries and attempted old-format frames."
+      ]
+    }
+  ]
+}

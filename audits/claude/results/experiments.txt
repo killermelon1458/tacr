@@ -1,0 +1,55 @@
+
+==============================================================================
+E1 randomized fault campaign: 1500 seeds, gate_A=True, app selects all missing
+==============================================================================
+   1500 runs -> receiver=CONFIRMED sender=SENT_COMPLETE reason=None
+  runs that exercised exceptional recovery: 189
+  safety assertions (no wrong verified bytes; no sender success without receiver verification; CONFIRMED implies SENT_COMPLETE) held in every run (assertion would abort otherwise)
+
+==============================================================================
+E1 randomized fault campaign: 1500 seeds, gate_A=False, app selects all missing
+==============================================================================
+   1500 runs -> receiver=CONFIRMED sender=SENT_COMPLETE reason=None
+  runs that exercised exceptional recovery: 189
+  safety assertions (no wrong verified bytes; no sender success without receiver verification; CONFIRMED implies SENT_COMPLETE) held in every run (assertion would abort otherwise)
+
+==============================================================================
+E2 REPAIR transition + spec "default prior requested missing only" retry policy
+==============================================================================
+  app_reselect_on_repair=False: receiver=REPAIR V=2/3 invalidated=[0] requests_sent=2 ticks=399
+   trace (requests): t=1 REQUEST_DATA -> S [0, 1, 2]; t=4 REQUEST_DATA -> S [2]; t=6 REQUEST_RECOVERY -> S; t=7 RECOVERY_MANIFEST -> R ...
+  app_reselect_on_repair=True: receiver=CONFIRMED V=3/3 invalidated=[0] requests_sent=4 ticks=13
+
+==============================================================================
+E3 sender pending-index selection under RTT > retry interval (no loss)
+==============================================================================
+  N=40, 1 DATA frame/tick sender budget, one-way delay=20 ticks, receiver retries all-missing every T ticks
+  T=  5: ascending: done@468 DATA sent=359 | roundrobin: done@108 DATA sent=71
+  T= 10: ascending: done@263 DATA sent=199 | roundrobin: done@103 DATA sent=75
+  T= 40: ascending: done@140 DATA sent=80 | roundrobin: done@100 DATA sent=78
+  T= 80: ascending: done@100 DATA sent=60 | roundrobin: done@100 DATA sent=60
+  with 10% loss:
+  T=  5: ascending: mean done@385 mean DATA=280 | roundrobin: mean done@155 mean DATA=96
+  T= 10: ascending: mean done@234 mean DATA=172 | roundrobin: mean done@143 mean DATA=90
+  T= 40: ascending: mean done@154 mean DATA=79 | roundrobin: mean done@149 mean DATA=79
+
+==============================================================================
+E4 REQUEST_RECOVERY handling: regenerate per request vs cache (RECOVERY_MANIFEST lossy)
+==============================================================================
+  cache_recovery=False: sender full-source SHA passes per transfer: mean=4.2 max=17
+  cache_recovery=True: sender full-source SHA passes per transfer: mean=1.0 max=1
+  Note: the cache costs <= 32N <= B-40 bytes, i.e. less than one frame of the transfer budget.
+  50 REQUEST_RECOVERY frames each pulled before the next -> 50 full-source hash passes (45000 bytes for a 900-byte object)
+
+==============================================================================
+E5 lost COMPLETEs + receiver confirmation expiry: sender knowledge
+==============================================================================
+  VUE answers identical MANIFEST with COMPLETE=False: receiver=VUE sender=OFFERED (COMPLETE lost until t=60; receiver confirmation deadline 12 ticks after verify)
+  VUE answers identical MANIFEST with COMPLETE=True: receiver=CONFIRMED sender=SENT_COMPLETE (COMPLETE lost until t=60; receiver confirmation deadline 12 ticks after verify)
+
+==============================================================================
+E6 role of request-authorization bitmap A (gate_A) under unsolicited/stale DATA
+==============================================================================
+  gate_A=True: V=[0] phase=RECEIVING durable A commits=1 unrequested dropped=3
+  gate_A=False: V=[0, 1, 2] phase=WAIT_RECOVERY durable A commits=1 unrequested dropped=0
+  -> without A, a CRC-colliding unsolicited chunk is admitted exactly as a solicited one would be; the whole-SHA + recovery path is what provides safety in both cases.

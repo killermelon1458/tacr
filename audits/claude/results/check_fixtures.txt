@@ -1,0 +1,151 @@
+PASS CRC-32C anchor len=9 -> e3069283
+PASS CRC-32C anchor len=32 -> 8a9136aa
+PASS CRC-32C anchor len=32 -> 62a8ab43
+PASS CRC-32C anchor len=32 -> 46dd794e
+PASS CRC-32C anchor len=32 -> 113fdb5c
+PASS CRC-32C anchor len=0 -> 00000000
+PASS CRC wire bytes big-endian e3 06 92 83
+PASS SHA-256 abc (FIPS 180-4)
+PASS SHA-256 448-bit FIPS vector
+PASS integrity vector ..
+PASS integrity vector 616263..
+PASS integrity vector 3132333435363738..
+PASS integrity vector 0001020304050607..
+PASS integrity vector 6162636465666768..
+PASS integrity vector 6062636465ca0879..
+PASS collision pair: equal length, different bytes, same CRC-32C, different SHA-256
+NOTE collision differs in 5 of 9 bytes (first byte xor 1 + 4-byte solved suffix)
+PASS layout L=0 C=1 N=0
+PASS layout L=1 C=1 N=1
+PASS layout L=8 C=9 N=1
+PASS layout L=9 C=9 N=1
+PASS layout L=10 C=9 N=2
+PASS layout L=21 C=9 N=3
+PASS layout L=100 C=17 N=6
+PASS layout L=4294967297 C=17 N=252645136
+PASS layout L=9223372036854775807 C=65537 N=140735340904448
+PASS layout L=18446744073709551615 C=4294967295 N=4294967297
+PASS layout L=18446744073709551615 C=1 N=18446744073709551615
+PASS invalid layout rejected {'L': '0', 'C': '0'}
+PASS invalid layout rejected {'L': '-1', 'C': '1'}
+PASS invalid layout rejected {'L': '1', 'C': '-1'}
+PASS exhaustive partition (L<300, C<40): contiguous, no gaps/overlap, ends at L
+PASS capacity B=91 C=1 invalid
+PASS capacity B=92 C=1 Ncap=0 Lcap=0
+PASS capacity B=95 C=59 Ncap=0 Lcap=0
+PASS capacity B=96 C=60 Ncap=1 Lcap=60
+PASS capacity B=96 C=61 invalid
+PASS capacity B=100 C=1 Ncap=1 Lcap=1
+PASS capacity B=160 C=9 Ncap=3 Lcap=27
+PASS capacity B=160 C=124 Ncap=3 Lcap=372
+PASS capacity B=159 C=124 invalid
+PASS capacity B=135 C=9 Ncap=2 Lcap=18
+PASS capacity B=136 C=9 Ncap=3 Lcap=27
+PASS capacity B=4096 C=4060 Ncap=126 Lcap=511560
+PASS capacity B=65536 C=65500 Ncap=2046 Lcap=134013000
+PASS capacity B=1048576 C=1048540 Ncap=32766 Lcap=34356461640
+PASS capacity B=4294967295 C=4294967259 Ncap=134217726 Lcap=576460738747433034
+PASS capacity B=4294967296 C=1 invalid
+PASS capacity B=128 C=0 invalid
+PASS admission L=0 C=1 B=92 -> True
+PASS admission L=1 C=1 B=92 -> False
+PASS admission L=1 C=1 B=96 -> True
+PASS admission L=21 C=9 B=136 -> True
+PASS admission L=21 C=9 B=135 -> False
+PASS admission L=27 C=9 B=136 -> True
+PASS admission L=28 C=9 B=136 -> False
+PASS admission L=60 C=60 B=96 -> True
+PASS admission L=61 C=60 B=96 -> False
+PASS admission L=4294967296 C=1 B=4294967295 -> False
+PASS admission L=2305843009213693952 C=1 B=4294967295 -> False
+PASS admission L=0 C=0 B=160 -> False
+PASS admission L=0 C=125 B=160 -> False
+PASS admission L=343 C=17 B=1024 -> True
+PASS Ncap closed form == brute force for B in [92,3000)
+PASS minimum feasible C formula matches brute force (fixed B)
+PASS tight-profile binary search == linear search
+NOTE global V1 maxima: Ncap(2^32-1)=134217726, max admissible L=576460738747433034 (~512.0 PiB) < 2^61-1=2305843009213693951: SHA length bound NEVER binds; N<=2^32-1 never binds (Ncap<=2^27)
+PASS L<=2^61-1 and N<=2^32-1 admission rules are unreachable in V1 (dead constraints)
+NOTE crossover: recovery manifest binds for all B>=100; ordinary manifest binds only for 92<=B<=95
+NOTE   B=92: ordinary-limited Ncap=0 (recovery would allow 1)
+NOTE   B=93: ordinary-limited Ncap=0 (recovery would allow 1)
+NOTE   B=94: ordinary-limited Ncap=0 (recovery would allow 1)
+NOTE   B=95: ordinary-limited Ncap=0 (recovery would allow 1)
+NOTE capacity table (tight C=B-36): B -> Ncap, Lcap, Lcap if only ordinary manifest had to fit
+NOTE   B=      100: Ncap=      1 Lcap=             64  ordinary-only Lcap=             128 ratio=2.0
+NOTE   B=      244: Ncap=      6 Lcap=           1248  ordinary-only Lcap=            7904 ratio=6.3
+NOTE   B=      512: Ncap=     14 Lcap=           6664  ordinary-only Lcap=           49980 ratio=7.5
+NOTE   B=     1280: Ncap=     38 Lcap=          47272  ordinary-only Lcap=          369468 ratio=7.8
+NOTE   B=     1472: Ncap=     44 Lcap=          63184  ordinary-only Lcap=          495420 ratio=7.8
+NOTE   B=     4096: Ncap=    126 Lcap=         511560  ordinary-only Lcap=         4064060 ratio=7.9
+NOTE   B=    16384: Ncap=    510 Lcap=        8337480  ordinary-only Lcap=        66585404 ratio=8.0
+NOTE   B=    65536: Ncap=   2046 Lcap=      134013000  ordinary-only Lcap=      1071645500 ratio=8.0
+NOTE   B=  1048576: Ncap=  32766 Lcap=    34356461640  ordinary-only Lcap=    274844353340 ratio=8.0
+NOTE   B= 16777216: Ncap= 524286 Lcap=  8796040593480  ordinary-only Lcap=  70368207307580 ratio=8.0
+NOTE manifest: B=160 max needed frame=136 binding=RECOVERY_MANIFEST
+PASS wire vector manifest decoded/re-encoded independently
+PASS wire vector request_manifest decoded/re-encoded independently
+PASS wire vector data_0 decoded/re-encoded independently
+PASS wire vector data_1 decoded/re-encoded independently
+PASS wire vector data_2 decoded/re-encoded independently
+PASS wire vector request_0_2 decoded/re-encoded independently
+PASS wire vector request_1 decoded/re-encoded independently
+PASS wire vector request_all decoded/re-encoded independently
+PASS wire vector request_0 decoded/re-encoded independently
+PASS wire vector request_2 decoded/re-encoded independently
+PASS wire vector request_recovery decoded/re-encoded independently
+PASS wire vector recovery_manifest decoded/re-encoded independently
+PASS wire vector complete decoded/re-encoded independently
+PASS wire vector complete_ack decoded/re-encoded independently
+PASS wire vector collision_data_0 decoded/re-encoded independently
+NOTE empty_manifest: B=92 max needed frame=92 binding=MANIFEST
+PASS wire vector empty_manifest decoded/re-encoded independently
+PASS wire vector empty_complete decoded/re-encoded independently
+PASS wire vector empty_complete_ack decoded/re-encoded independently
+NOTE wide_manifest: B=360 max needed frame=360 binding=RECOVERY_MANIFEST
+PASS wire vector wide_manifest decoded/re-encoded independently
+PASS wire vector wide_request_0_3_8 decoded/re-encoded independently
+PASS invalid short                        stage=envelope ctx=none                             -> ['short(<32)']
+PASS invalid truncated                    stage=envelope ctx=none                             -> ['payload_length_mismatch', 'frame_crc']
+PASS invalid extra                        stage=envelope ctx=none                             -> ['payload_length_mismatch', 'frame_crc']
+PASS invalid bad_crc                      stage=envelope ctx=none                             -> ['frame_crc']
+PASS invalid magic                        stage=envelope ctx=none                             -> ['magic']
+PASS invalid version                      stage=envelope ctx=none                             -> ['version']
+PASS invalid type                         stage=envelope ctx=none                             -> ['type']
+PASS invalid reserved                     stage=envelope ctx=none                             -> ['reserved']
+PASS invalid false_length                 stage=envelope ctx=none                             -> ['payload_length_mismatch']
+PASS invalid zero_C                       stage=manifest ctx=none                             -> ['C_zero']
+PASS invalid wrong_N                      stage=manifest ctx=none                             -> ['N_ne_ceil(L/C)', 'count_ne_N', 'payload_len_ne_60+4N', 'recovery_manifest_gt_B']
+PASS invalid wrong_start                  stage=manifest ctx=none                             -> ['start_ne_0']
+PASS invalid wrong_count                  stage=manifest ctx=none                             -> ['count_ne_N']
+PASS invalid oversize_object              stage=manifest ctx=none                             -> ['L_gt_2^61-1', 'N_ne_ceil(L/C)']
+PASS invalid B_too_small_for_recovery     stage=manifest ctx=none                             -> ['recovery_manifest_gt_B']
+PASS invalid missing_crc                  stage=manifest ctx=none                             -> ['payload_len_ne_60+4N']
+PASS invalid chunk_exceeds_B              stage=manifest ctx=none                             -> ['C_gt_B-36']
+PASS invalid wrong_empty_digest           stage=manifest ctx=none                             -> ['empty_digest']
+PASS invalid manifest_request_payload     stage=payload  ctx=sender_offered                   -> ['nonempty_control_payload']
+PASS invalid bad_bitmap_zero              stage=context  ctx=sender_offered                   -> ['bitmap_zero']
+PASS invalid bad_bitmap_unused_bits       stage=context  ctx=sender_offered                   -> ['bitmap_unused_bits']
+PASS invalid bad_bitmap_length            stage=context  ctx=sender_offered                   -> ['bitmap_len']
+PASS invalid bad_index                    stage=context  ctx=receiver_requested_all           -> ['index_ge_N']
+PASS invalid bad_tail                     stage=context  ctx=receiver_requested_all           -> ['chunk_len']
+PASS invalid bad_chunk_crc                stage=context  ctx=receiver_requested_all           -> ['chunk_crc']
+PASS invalid unknown_data                 stage=context  ctx=unknown                          -> ['unknown_transfer']
+PASS invalid unrequested_data             stage=context  ctx=receiver_requested_0             -> ['unrequested']
+PASS invalid recovery_request_payload     stage=payload  ctx=sender_offered                   -> ['nonempty_control_payload']
+PASS invalid bad_recovery_count           stage=context  ctx=receiver_wait_recovery_requested -> ['recovery_count']
+PASS invalid recovery_before_request      stage=context  ctx=receiver_receiving               -> ['recovery_unrequested']
+PASS invalid wrong_complete_digest        stage=context  ctx=sender_offered                   -> ['digest_mismatch']
+PASS invalid early_ack                    stage=context  ctx=receiver_receiving               -> ['ack_not_in_verified']
+PASS invalid wrong_ack_digest             stage=context  ctx=receiver_verified                -> ['digest_mismatch']
+NOTE multi-fault invalid fixture truncated: ['payload_length_mismatch', 'frame_crc'] (verifier only checks that *some* error is raised)
+NOTE multi-fault invalid fixture extra: ['payload_length_mismatch', 'frame_crc'] (verifier only checks that *some* error is raised)
+NOTE multi-fault invalid fixture wrong_N: ['N_ne_ceil(L/C)', 'count_ne_N', 'payload_len_ne_60+4N', 'recovery_manifest_gt_B'] (verifier only checks that *some* error is raised)
+NOTE multi-fault invalid fixture oversize_object: ['L_gt_2^61-1', 'N_ne_ceil(L/C)'] (verifier only checks that *some* error is raised)
+NOTE no invalid fixture resembling "manifest_conflict"
+NOTE no invalid fixture resembling "recovery_start"
+NOTE no invalid fixture resembling "data_short"
+NOTE no invalid fixture resembling "complete_len"
+NOTE no invalid fixture resembling "empty_bitmap"
+
+ALL PASS

@@ -1,0 +1,8 @@
+PASS JDK CRC32C  -> 00000000
+PASS JDK CRC32C 616263 -> 364b3fb7
+PASS JDK CRC32C 313233343536373839 -> e3069283
+PASS JDK CRC32C 616263646566676869 -> 2ddc99fc
+PASS JDK CRC32C 6062636465ca087951 -> 2ddc99fc
+NOTE naive int C=-37 B=-1; signed check (C>=1)=false -> a legal manifest is rejected; Integer.toUnsignedLong(C)=4294967259
+NOTE naive int C=0x80000000 -> -2147483648; signed (C <= B-36) = true (must be false)
+NOTE max Java array length ~2^31-9: frames with B > ~2^31 cannot be held in one byte[]; implementations must declare a local cap

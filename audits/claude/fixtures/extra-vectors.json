@@ -1,0 +1,78 @@
+{
+  "note": "Auditor-generated supplementary vectors; sample object/ID as wire-messages.json sample",
+  "invalid": [
+    {
+      "name": "recovery_start_nonzero",
+      "frame_hex": "5441435201060000000102030405060708090a0b0c0d0e0f00000068000000010000000319cc02f26df43cc571bc9ed7b0c4d29224a3ec229529221725ef76d021c8326fd2e047baf8cdb056976719af3e10d88db00adc5e5477253112226eac1b8f7ea20f336a037e1f61303d8f5a6f471140f38d995574e21f30e2cf38f4409e42a90482a480a5",
+      "context": "receiver_wait_recovery_requested",
+      "single_violation": "recovery_start"
+    },
+    {
+      "name": "data_payload_short",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f000000030000002c44ac10",
+      "context": "receiver_requested_all",
+      "single_violation": "data_short"
+    },
+    {
+      "name": "data_empty_chunk",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f0000000400000000ea79ded6",
+      "context": "receiver_requested_all",
+      "single_violation": "chunk_len"
+    },
+    {
+      "name": "complete_31_bytes",
+      "frame_hex": "5441435201070000000102030405060708090a0b0c0d0e0f0000001f25f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc4a7ce4a1f",
+      "context": "sender_offered",
+      "single_violation": "digest_len"
+    },
+    {
+      "name": "complete_33_bytes",
+      "frame_hex": "5441435201070000000102030405060708090a0b0c0d0e0f0000002125f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a0099ee1dfe",
+      "context": "sender_offered",
+      "single_violation": "digest_len"
+    },
+    {
+      "name": "request_data_empty_payload",
+      "frame_hex": "5441435201040000000102030405060708090a0b0c0d0e0f00000000eb37975d",
+      "context": "sender_offered",
+      "single_violation": "bitmap_len"
+    },
+    {
+      "name": "ack_wrong_length",
+      "frame_hex": "5441435201080000000102030405060708090a0b0c0d0e0f0000001025f62a5a3d414ec6e20907df7f367f2b63cbc384",
+      "context": "receiver_verified",
+      "single_violation": "digest_len"
+    },
+    {
+      "name": "ordinary_manifest_exceeds_B",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004000000000000000010000003b000000010000005f2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a48810000000000000001a93c5f93ee23c7bd",
+      "context": "none",
+      "single_violation": "ordinary_manifest_gt_B"
+    }
+  ],
+  "valid": [
+    {
+      "name": "conflicting_manifest_same_id",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004800000000000000150000000900000003000000a013a3e8689c8e5cc05196150c2351d176dff3388cff109537091afa2753b265df00000000000000032ddc99fcc15a8da149ce1eda044c3851",
+      "expect": "receiver active accepted sample -> FAILED(MANIFEST_CONFLICT), metadata preserved; in VERIFIED/CONFIRMED ignored"
+    },
+    {
+      "name": "ordinary_manifest_exactly_B",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004000000000000000010000000100000001000000602d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a48810000000000000001a93c5f93bcd1a5fd",
+      "expect": "valid; frame length 96 == B"
+    },
+    {
+      "name": "collision_data_0_v2",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f0000000d000000003b62636465d2b85e646904f90e",
+      "expect": "passes frame+chunk CRC for index 0; wrong bytes; use both to test multi-mismatch repair (V={2} after scan)"
+    },
+    {
+      "name": "collision_data_1_v2",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f0000000d00000001306b6c6d6edbaf477f4ed496f6",
+      "expect": "passes frame+chunk CRC for index 1; wrong bytes; use both to test multi-mismatch repair (V={2} after scan)"
+    }
+  ],
+  "notes": [
+    "A single-fault \"L > 2^61-1\" MANIFEST is impossible: any such L also violates N/capacity rules (max admissible L in V1 is 576460738747433034)."
+  ]
+}

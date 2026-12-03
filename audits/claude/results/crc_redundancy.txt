@@ -1,0 +1,1 @@
+3000/3000 trials: frame-CRC verdict == chunk-CRC verdict; 1000 errors escaped BOTH (every chunk-CRC-colliding transit error also passes the unrecomputed frame CRC)
