@@ -11,12 +11,12 @@ The application provides logical routing context, admission, source/destination 
 ## 2. Selected model
 
 * Fixed byte chunk length per transfer, arbitrary positive integer length, final chunk may be shorter. Empty object has zero chunks.
-* Immutable manifest lists ordered CRC-32C values and the whole-object SHA-256. Both algorithms MUST be supported. All messages additionally have a CRC-32C trailer covering header and payload.
-* Receiver must explicitly accept an offered manifest and request the chunks it wants. Sender never proactively emits DATA. Receiver can request one, several or all missing chunks with a bitmap. Empty accepted object requires no DATA request. These rules belong to V1, not the generic byte reconstruction layer.
+* The immutable manifest lists ordered CRC-32C values and whole-object SHA-256. All frames use CRC-32C. Both manifest types and both completion messages also use transfer-bound SHA-256 tags.
+* The receiver must explicitly accept the exact offered manifest before receiving DATA. The sender emits DATA only in response to requests. Receiver can request one, several or all missing chunks with a bitmap. Empty accepted object requires no DATA request. These rules belong to V1, not the generic byte reconstruction layer.
 * Normal success requires SHA-256 of the complete stored object to equal the manifest digest. Chunk CRCs alone never establish completion.
 * On initial whole-object mismatch, request a single complete SHA-256 chunk manifest, compare stored chunks and replace identified mismatches. One recovery phase is permitted, with repeat requests inside that phase. Repaired object requires another whole-object verification. An unrecoverable mismatch is terminal failure, not indefinite restart.
 * Both ordinary and recovery manifests MUST each fit in one encoded message within the agreed transfer budget. Fixed logical chunks are indivisible V1 data messages. No pagination, hierarchy or sub-chunk segmentation is implemented.
-* Receiver success and sender knowledge of that success are distinct; completion/acknowledgment records survive restart. No EOF message is necessary: manifest length and chunk count specify the complete object.
+* Receiver success and sender knowledge of that success are distinct; completion/acknowledgment records survive restart. No EOF message is necessary: manifest length and derived chunk count specify the complete object.
 
 ## 3. Identity and security boundary
 
@@ -38,8 +38,8 @@ The application MUST NOT be told an incomplete or unverified object completed. A
 
 ## 5. Interface-level responsibilities
 
-Normative semantics, not exact names: create sender transfer; inspect/admit/reject manifest offer; process incoming frame; choose/request missing subset; pull outgoing frames with bounded work; signal retry; query state/progress; get verified output; locally abandon/expire; restore from durable state; purge retained state explicitly. A durable storage adapter MUST be available for a conforming resumable implementation. Memory-only adapters MAY exist for testing or nonpersistent use but MUST NOT claim crash persistence. The engine MUST serialize transitions for each transfer key and prevent concurrent writes during verification. Application may run multiple independent transfers concurrently.
+Normative semantics, not exact names: create sender transfer; inspect/admit/reject manifest offer; process incoming frame; enumerate all missing indexes and choose/request a subset; pull outgoing frames with bounded work; signal retry; query state/progress; get verified output; locally abandon/expire; restore from durable state; purge retained state explicitly. A durable storage adapter MUST be available for a conforming resumable implementation. Memory-only adapters MAY exist for testing or nonpersistent use but MUST NOT claim crash persistence. The engine MUST serialize transitions for each transfer key and prevent concurrent writes during verification. Application may run multiple independent transfers concurrently.
 
 ## 6. Versioning and exclusions
 
-Wire version 1 has exactly eight message types. Unknown versions, types and nonzero reserved fields MUST be rejected without acting on them. No negotiation, optional algorithms, remote cancellation, push mode, fragmentation, page delivery, hierarchy, adaptive boundaries, FEC, deduplication or remote path management. Future versions can change wire behavior without changing generic chunk math and storage. Version 1 peers are not required to understand newer versions. Compatibility with CFDP, BitTorrent or any other protocol is not claimed.
+Draft 2 specifies eight V1 message types. Draft 1 and Draft 2 have incompatible encodings under the provisional version octet. Applications testing drafts MUST arrange matching revisions out of band. Unknown versions, types and nonzero reserved fields MUST be rejected without acting on them. No negotiation, optional algorithms, remote cancellation, push mode, fragmentation, page delivery, hierarchy, adaptive boundaries, FEC, deduplication or remote path management. Future versions can change wire behavior without changing generic chunk math and storage. Version 1 peers are not required to understand newer versions. Compatibility with CFDP, BitTorrent or any other protocol is not claimed.

@@ -41,54 +41,31 @@ def chunks(data, c):
     return [data[i:i+c] for i in range(0, len(data), c)]
 
 
-def manifest(data, c, b, **overrides):
-    xs = chunks(data, c)
-    d = dict(L=len(data), C=c, N=len(xs), B=b, digest=sha(data), start=0, count=len(xs), checks=[crc(x) for x in xs])
-    d.update(overrides)
-    return struct.pack('>QIII32sII', d['L'], d['C'], d['N'], d['B'], d['digest'], d['start'], d['count']) + b''.join(u32(v) for v in d['checks'])
-
-
-def recovery(data, c):
-    xs = chunks(data, c)
-    return struct.pack('>II', 0, len(xs)) + b''.join(sha(x) for x in xs)
-
-
-def collision(original):
-    """Solve a 32-bit linear system for a four-byte test-fixture suffix."""
-    prefix = bytes([original[0] ^ 1]) + original[1:-4]
-    base = crc(prefix + bytes(4))
-    basis = {}
-    for i in range(32):
-        x = (1 << i).to_bytes(4, 'little')
-        v, mask = crc(prefix + x) ^ base, 1 << i
-        while v:
-            p = v.bit_length() - 1
-            if p not in basis:
-                basis[p] = (v, mask)
-                break
-            q, m = basis[p]
-            v, mask = v ^ q, mask ^ m
-    v, mask = crc(original) ^ base, 0
-    while v:
-        q, m = basis[v.bit_length() - 1]
-        v, mask = v ^ q, mask ^ m
-    result = prefix + mask.to_bytes(4, 'little')
-    assert result != original and crc(result) == crc(original) and sha(result) != sha(original)
-    return result
-
-
 def cap(b, c):
-    if not 92 <= b <= U32 or not 1 <= c <= b-36:
+    if not 112 <= b <= U32 or not 1 <= c <= b-36:
         return None
-    n = min(U32, (b-92)//4, (b-40)//32)
-    return n, min(LMAX, c*n)
+    n = min((b-112)//4, (b-64)//32)
+    return n, c*n
+
+
+def tagged_message(kind, tid, body=b'', binding=b''):
+    header = struct.pack('>4sBBH16sI', b'TACR', 1, kind, 0, tid, 32 + len(body))
+    preimage = b'TACR-V1-SHA256\0' + header + binding + body
+    return frame(kind, body + sha(preimage), tid), preimage
+
+
+def manifest_body(data, c, b, *, length=None, nominal=None, digest=None):
+    return (struct.pack('>QII', len(data) if length is None else length,
+                        c if nominal is None else nominal, b)
+            + (sha(data) if digest is None else digest)
+            + b''.join(u32(crc(chunk)) for chunk in chunks(data, c)))
 
 
 def fixture_sets():
     data = b'abcdefghijklmnopqrstu'
-    c, b = 9, 160
+    c, b = 9, 192
     xs = chunks(data, c)
-    bad = collision(xs[0])
+    bad = bytes.fromhex('6062636465ca087951')
     values = [b'', b'abc', b'123456789', bytes(range(32)), xs[0], bad]
     integrity = {'algorithm': 'CRC-32C and SHA-256', 'vectors': [
         dict(input_hex=x.hex(), crc32c=f'{crc(x):08x}', sha256=sha(x).hex()) for x in values],
@@ -100,63 +77,164 @@ def fixture_sets():
         indexes = sorted(set([0,n//2,n-1])) if n else []
         layouts.append(dict(L=str(L),C=str(C),N=str(n),bitmap_bytes=str((n+7)//8),ranges=[dict(i=str(i),offset=str(i*C),length=str(min(C,L-i*C))) for i in indexes]))
     capacities = []
-    for B,C in [(91,1),(92,1),(95,59),(96,60),(96,61),(100,1),(160,9),(160,124),(159,124),(135,9),(136,9),(4096,4060),(65536,65500),(1048576,1048540),(U32,U32-36),(U32+1,1),(128,0)]:
+    for B,C in [(111,1),(112,1),(115,79),(116,80),(116,81),(127,1),(128,1),(159,9),(160,9),(192,9),(192,156),(191,156),(4096,4060),(65536,65500),(1048576,1048540),(U32,U32-36),(U32+1,1),(128,0)]:
         r=cap(B,C)
         capacities.append(dict(B=str(B),C=str(C),valid=r is not None,Ncap=None if r is None else str(r[0]),Lcap=None if r is None else str(r[1])))
     admissions=[]
-    for L,C,B in [(0,1,92),(1,1,92),(1,1,96),(21,9,136),(21,9,135),(27,9,136),(28,9,136),(60,60,96),(61,60,96),(2**32,1,2**32-1),(LMAX+1,1,U32),(0,0,160),(0,125,160),(343,17,1024)]:
+    for L,C,B in [(0,1,112),(1,1,115),(1,1,116),(21,9,160),(21,9,159),(27,9,160),(28,9,160),(80,80,116),(81,80,116),((U32-36)*((U32-64)//32),U32-36,U32),((U32-36)*((U32-64)//32)+1,U32-36,U32),(2**32,1,2**32-1),(LMAX+1,1,U32),(0,0,160),(0,125,160),(343,17,1024)]:
         r=cap(B,C); n=(L//C+bool(L%C)) if C>0 else None
         admissions.append(dict(L=str(L),C=str(C),B=str(B),N=None if n is None else str(n),valid=r is not None and 0<=L<=r[1]))
     math = dict(layouts=layouts,capacities=capacities,admissions=admissions, invalid_layouts=[{'L':'0','C':'0'},{'L':'-1','C':'1'},{'L':'1','C':'-1'}])
-    wire=[]
-    def add(name,t,p=b'',tid=ID,**decoded):
-        f=frame(t,p,tid)
-        wire.append(dict(name=name,type=t,transfer_id=tid.hex(),payload_hex=p.hex(),frame_hex=f.hex(),length=len(f),decoded=decoded))
-    add('manifest',1,manifest(data,c,b),L=len(data),C=c,N=len(xs),B=b,whole_sha256=sha(data).hex(),crc32c=[f'{crc(x):08x}' for x in xs])
-    add('request_manifest',2)
-    for i,x in enumerate(xs): add(f'data_{i}',3,u32(i)+x,index=i,bytes_hex=x.hex())
-    add('request_0_2',4,b'\x05',indexes=[0,2]);add('request_1',4,b'\x02',indexes=[1]);add('request_all',4,b'\x07',indexes=[0,1,2]);add('request_0',4,b'\x01',indexes=[0]);add('request_2',4,b'\x04',indexes=[2])
-    add('request_recovery',5)
-    add('recovery_manifest',6,recovery(data,c),start=0,count=len(xs),sha256=[sha(x).hex() for x in xs])
-    add('complete',7,sha(data),whole_sha256=sha(data).hex());add('complete_ack',8,sha(data),whole_sha256=sha(data).hex())
-    add('collision_data_0',3,u32(0)+bad,index=0,bytes_hex=bad.hex(),note='valid frame and chunk CRC, wrong object')
-    add('empty_manifest',1,manifest(b'',1,92),EMPTY_ID,L=0,C=1,N=0,B=92,whole_sha256=sha(b'').hex(),crc32c=[])
-    add('empty_complete',7,sha(b''),EMPTY_ID,whole_sha256=sha(b'').hex());add('empty_complete_ack',8,sha(b''),EMPTY_ID,whole_sha256=sha(b'').hex())
-    wd=bytes(range(10)); add('wide_manifest',1,manifest(wd,1,360),WIDE_ID,L=10,C=1,N=10,B=360,whole_sha256=sha(wd).hex(),crc32c=[f'{crc(bytes([i])):08x}' for i in wd]);add('wide_request_0_3_8',4,b'\x09\x01',WIDE_ID,indexes=[0,3,8])
-    wirefile={'sample':{'object_hex':data.hex(),'transfer_id':ID.hex(),'C':c,'B':b,'N':len(xs)},'wide_sample':{'object_hex':wd.hex(),'transfer_id':WIDE_ID.hex()},'vectors':wire}
-    invalid=[]
-    def inv(name,f,stage,context='none'):
-        invalid.append(dict(name=name,frame_hex=f.hex(),reject_stage=stage,context=context))
-    valid=frame(1,manifest(data,c,b)); flipped=bytearray(valid);flipped[-1]^=1
-    inv('short',valid[:31],'envelope');inv('truncated',valid[:-1],'envelope');inv('extra',valid+b'\x00','envelope');inv('bad_crc',bytes(flipped),'envelope');inv('magic',frame(2,magic=b'BAD!'),'envelope');inv('version',frame(2,version=2),'envelope');inv('type',frame(99),'envelope');inv('reserved',frame(2,reserved=1),'envelope');inv('false_length',frame(2,declared=0xffffffff),'envelope')
-    for name,opts in [('zero_C',{'C':0}),('wrong_N',{'N':4}),('wrong_start',{'start':1}),('wrong_count',{'count':2}),('oversize_object',{'L':2**64-1}),('B_too_small_for_recovery',{'B':135}),('missing_crc',{'checks':[crc(xs[0])]}),('chunk_exceeds_B',{'C':125,'N':1,'count':1,'checks':[crc(data)]})]:
-        inv(name,frame(1,manifest(data,c,b,**opts)),'manifest')
-    inv('wrong_empty_digest',frame(1,manifest(b'',1,92,digest=bytes(32)),EMPTY_ID),'manifest')
-    inv('manifest_request_payload',frame(2,b'\x00'),'payload','sender_offered');inv('bad_bitmap_zero',frame(4,b'\x00'),'context','sender_offered');inv('bad_bitmap_unused_bits',frame(4,b'\x80'),'context','sender_offered');inv('bad_bitmap_length',frame(4,b'\x07\x00'),'context','sender_offered');inv('bad_index',frame(3,u32(3)+b'abc'),'context','receiver_requested_all');inv('bad_tail',frame(3,u32(2)+b'abcde'),'context','receiver_requested_all');inv('bad_chunk_crc',frame(3,u32(0)+b'123456789'),'context','receiver_requested_all');inv('unknown_data',frame(3,u32(0)+xs[0]),'context','unknown');inv('unrequested_data',frame(3,u32(1)+xs[1]),'context','receiver_requested_0');inv('recovery_request_payload',frame(5,b'\x01'),'payload','sender_offered');inv('bad_recovery_count',frame(6,u32(0)+u32(2)+b''.join(sha(x) for x in xs)),'context','receiver_wait_recovery_requested');inv('recovery_before_request',frame(6,recovery(data,c)),'context','receiver_receiving');inv('wrong_complete_digest',frame(7,bytes(32)),'context','sender_offered');inv('early_ack',frame(8,sha(data)),'context','receiver_receiving');inv('wrong_ack_digest',frame(8,bytes(32)),'context','receiver_verified')
-    transfer={'format':'Declarative scripts; action strings are ordered harness operations, not protocol messages. Frame names refer to wire-messages.json. App controls request selections and retry.', 'scenarios':[
-      {'name':'normal_subset_loss_and_completion','steps':['create sender sample; pull manifest; drop','sender retry; deliver manifest; receiver explicitly accepts','receiver request indexes 0,2; deliver request_0_2','pull data_0; drop; pull data_2; deliver twice','assert V={2}; receiver retry index 0; deliver request_0; deliver data_0','receiver request index 1; deliver request_1; deliver data_1','receiver verifies; deliver complete; sender commits success and releases source','drop complete_ack; restart both; receiver retry; deliver complete; deliver complete_ack'],'expected':['receiver CONFIRMED','sender SENT_COMPLETE','exact sample bytes','no duplicate writes','no source required for second ACK']},
-      {'name':'unrequested_unknown_and_context','steps':['deliver data_0 to UNKNOWN; discard','deliver manifest; do not accept; deliver data_0; discard','accept manifest; request index 0; deliver data_1; discard','deliver data_0 in wrong context; discard','deliver data_0 in correct context','request remaining indexes and complete'],'expected':['no state from unknown DATA','V={0} before remaining requests','exact bytes after completion']},
-      {'name':'restart_lost_request_and_write','steps':['accept manifest; durably authorize all; drop request_all','restart receiver; retry request_all; deliver to sender','deliver data_0; crash receiver after durable bytes before V commit','restart receiver; retry missing; deliver all requested chunks; verify','complete handshake'],'expected':['uncommitted bit not treated as received','exact bytes','no false progress']},
-      {'name':'empty','steps':['create empty; deliver empty_manifest; explicitly accept','verify; deliver empty_complete; deliver empty_complete_ack'],'expected':['no REQUEST_DATA or DATA','verified empty object']},
-      {'name':'expiry_and_late_frames','steps':['accept sample; request all; expire receiver before complete','deliver data_0; deliver identical manifest; ignore','expire sender; deliver complete; ignore','retain tombstones; purge only by application action'],'expected':['no success','no resurrection while retained']},
-      {'name':'confirmation_expiry','steps':['complete sample reconstruction; deliver complete; drop ACK','expire receiver confirmation wait; query output','deliver matching late ACK if implementation supports late confirmation'],'expected':['verified bytes remain available unless app released them','VERIFIED_UNCONFIRMED_EXPIRED or CONFIRMED if late ACK supported','sender success unchanged']}
-    ]}
-    rec={'format':transfer['format'],'scenarios':[
-      {'name':'crc_collision_repair','steps':['accept sample; request all; deliver collision_data_0,data_1,data_2','assert normal CRC passes; final SHA fails; no COMPLETE','pull request_recovery; drop; retry; deliver request_recovery','deliver recovery_manifest; scan','assert V={1,2}, A excludes 0; request index 0','deliver collision_data_0; reject stronger hash','deliver data_0; final SHA passes; complete handshake'],'expected':['only index 0 replaced','exact sample bytes','one recovery phase','no unverified output']},
-      {'name':'restart_during_scan_and_repair','steps':['enter recovery with collision_data_0; request and accept recovery_manifest','crash before scan commit; restore and rescan','commit repair invalidation; crash before request; restore','request index 0; deliver data_0; verify; complete'],'expected':['recovery state survives','no return to ordinary verification','exact bytes']},
-      {'name':'inconsistent_recovery','steps':['construct manifest with incorrect whole SHA but correct per-chunk CRC; accept; deliver all original chunks','normal verification fails; request recovery; deliver correct per-chunk SHA list','scan finds no mismatch; final repair verification fails'],'expected':['FAILED(INTEGRITY_INCONSISTENCY)','no second recovery','no COMPLETE']}
-    ]}
-    return {'integrity.json':integrity,'chunk-math.json':math,'wire-messages.json':wirefile,'invalid-messages.json':{'vectors':invalid},'transfer-scenarios.json':transfer,'recovery-scenarios.json':rec}
+    wire, invalid, sources = [], [], {}
+
+    def positive(name, raw, manifest=None, preimage=None, **expected):
+        wire.append(dict(name=name, frame_hex=raw.hex(), manifest=manifest,
+                         preimage_hex=None if preimage is None else preimage.hex(),
+                         expected=expected))
+
+    def offer(name, data, c, b, tid=ID):
+        raw, preimage = tagged_message(1, tid, manifest_body(data, c, b))
+        sources[name] = data.hex()
+        positive(name, raw, preimage=preimage, L=len(data), C=c, B=b)
+        return raw[-36:-4]
+
+    m = offer('manifest', data, c, b)
+    other_id = bytes(range(48, 64))
+    other_m = offer('same_object_other_id', data, c, b, other_id)
+    offer('same_object_other_budget', data, c, b + 1)
+    empty_m = offer('empty_manifest', b'', 1, 112, EMPTY_ID)
+    offer('conflict_over_retained_budget', b'x', 1, 116, EMPTY_ID)
+    offer('wide_manifest', bytes(range(10)), 1, 384, WIDE_ID)
+    repeated_data = xs[0] * 2
+    repeated_id = bytes(range(64, 80))
+    repeated_m = offer('two_chunk_manifest', repeated_data, c, 128, repeated_id)
+    positive('request_manifest', frame(2), 'manifest')
+    positive('request_recovery', frame(5), 'manifest')
+    for index, chunk in enumerate(xs):
+        positive(f'data_{index}', frame(3, u32(index) + chunk), 'manifest', index=index)
+    positive('collision_data_0', frame(3, u32(0) + bad), 'manifest', index=0,
+             different_bytes=True)
+    for index in range(2):
+        positive(f'two_chunk_collision_{index}', frame(3, u32(index) + bad, repeated_id),
+                 'two_chunk_manifest', index=index, different_bytes=True)
+    for name, mask, indexes in [('request_0', 1, [0]), ('request_1', 2, [1]),
+                                ('request_2', 4, [2]), ('request_0_2', 5, [0, 2]),
+                                ('request_all', 7, [0, 1, 2])]:
+        positive(name, frame(4, bytes([mask])), 'manifest', indexes=indexes)
+    positive('wide_request_0_3_8', frame(4, b'\x09\x01', WIDE_ID), 'wide_manifest',
+             indexes=[0, 3, 8])
+    lists = [
+        ('recovery_manifest', ID, m, 'manifest', xs),
+        ('empty_recovery_shape', EMPTY_ID, empty_m, 'empty_manifest', []),
+        ('two_chunk_recovery', repeated_id, repeated_m, 'two_chunk_manifest',
+         [xs[0], xs[0]]),
+    ]
+    for name, tid, binding, offer_name, parts in lists:
+        raw, preimage = tagged_message(6, tid, b''.join(sha(x) for x in parts), binding)
+        positive(name, raw, offer_name, preimage)
+    for prefix, tid, binding, offer_name in [
+            ('', ID, m, 'manifest'), ('empty_', EMPTY_ID, empty_m, 'empty_manifest'),
+            ('other_', other_id, other_m, 'same_object_other_id')]:
+        for kind, name in [(7, 'complete'), (8, 'complete_ack')]:
+            raw, preimage = tagged_message(kind, tid, binding=binding)
+            positive(prefix + name, raw, offer_name, preimage)
+
+    def negative(name, raw, expected, manifest=None, state=None, local_cap=U32):
+        invalid.append(dict(name=name, frame_hex=raw.hex(), expected_violation=expected,
+                            manifest=manifest, state=state, local_cap=local_cap))
+
+    def bytes_for(name):
+        return bytes.fromhex(next(v['frame_hex'] for v in wire if v['name'] == name))
+
+    valid = bytes_for('manifest')
+    negative('short', valid[:31], 'frame_size')
+    negative('truncated', valid[:-1], 'payload_length')
+    negative('extra', valid + bytes(1), 'payload_length')
+    negative('magic', frame(2, magic=b'BAD!'), 'magic')
+    negative('version', frame(2, version=2), 'version')
+    negative('type', frame(99), 'type')
+    negative('reserved', frame(2, reserved=1), 'reserved')
+    negative('max_payload_field', frame(2, declared=U32), 'payload_length')
+    negative('bad_crc', valid[:-1] + bytes([valid[-1] ^ 1]), 'crc')
+    negative('local_frame_cap', valid, 'frame_size', local_cap=len(valid)-1)
+    draft1_empty = struct.pack('>QIII32sII', 0, 1, 0, 92, sha(b''), 0, 0)
+    negative('draft1_empty_shape', frame(1, draft1_empty, EMPTY_ID), 'manifest_length')
+    negative('over_retained_budget_data', frame(3, u32(0) + bytes(b - 35)),
+             'transfer_budget', 'manifest', 'RECEIVING')
+    for name, body, reason in [
+            ('zero_C', manifest_body(data, c, b, nominal=0), 'chunk_size'),
+            ('chunk_exceeds_B', manifest_body(b'', 1, 112, nominal=77), 'chunk_size'),
+            ('wrong_empty_digest', manifest_body(b'', 1, 112, digest=bytes(32)), 'empty_digest'),
+            ('ordinary_budget_one_short', manifest_body(b'x', 1, 115), 'ordinary_budget'),
+            ('recovery_budget_one_short', manifest_body(data, c, 159), 'recovery_budget'),
+            ('missing_crc', manifest_body(data, c, b)[:-4], 'manifest_length'),
+            ('extra_crc', manifest_body(data, c, b) + bytes(4), 'manifest_length')]:
+        raw, _ = tagged_message(1, ID, body)
+        negative(name, raw, reason)
+    negative('ordinary_body_corruption', frame(1, valid[28:44] + bytes([valid[44] ^ 1])
+                                               + valid[45:-4]), 'manifest_tag')
+    recovery_raw = bytes_for('recovery_manifest')
+    negative('recovery_body_corruption', frame(6, bytes([recovery_raw[28] ^ 1])
+                                               + recovery_raw[29:-4]), 'recovery_tag',
+             'manifest', 'WAIT_RECOVERY')
+    negative('wrong_recovery_binding', recovery_raw, 'recovery_tag',
+             'same_object_other_budget', 'WAIT_RECOVERY')
+    wrong_list, _ = tagged_message(6, ID, recovery_raw[28:-68], m)
+    negative('short_recovery_list', wrong_list, 'recovery_length', 'manifest', 'WAIT_RECOVERY')
+    negative('early_recovery_list', recovery_raw, 'phase', 'manifest', 'RECEIVING')
+    for name, kind, payload, reason in [
+            ('manifest_request_payload', 2, b'\x00', 'control_length'),
+            ('recovery_request_payload', 5, b'\x00', 'control_length'),
+            ('zero_bitmap', 4, b'\x00', 'bitmap_empty'),
+            ('high_bitmap_bit', 4, b'\x81', 'bitmap_padding'),
+            ('short_bitmap', 4, b'', 'bitmap_length'),
+            ('extra_bitmap_byte', 4, b'\x07\x00', 'bitmap_length')]:
+        negative(name, frame(kind, payload), reason, 'manifest', 'OFFERED')
+    for name, payload, reason in [
+            ('short_data_index', b'abc', 'data_index_length'),
+            ('out_of_range_index', u32(3) + b'abc', 'data_index'),
+            ('bad_tail', u32(2) + b'abcd', 'data_length'),
+            ('zero_length_chunk', u32(0), 'data_length'),
+            ('bad_chunk_crc', u32(0) + b'123456789', 'chunk_crc')]:
+        negative(name, frame(3, payload), reason, 'manifest', 'RECEIVING')
+    negative('data_before_admission', bytes_for('data_0'), 'phase', 'manifest', 'PENDING')
+    negative('unknown_data', bytes_for('data_0'), 'unknown')
+    negative('early_ack', bytes_for('complete_ack'), 'phase', 'manifest', 'RECEIVING')
+    for kind, name, state in [(7, 'complete', 'OFFERED'), (8, 'complete_ack', 'VERIFIED')]:
+        payload = bytes_for(name)[28:-4]
+        negative(f'{name}_short', frame(kind, payload[:-1]), 'completion_length',
+                 'manifest', state)
+        negative(f'{name}_long', frame(kind, payload + bytes(1)), 'completion_length',
+                 'manifest', state)
+        negative(f'{name}_wrong_id', frame(kind, payload, other_id), 'completion_tag',
+                 'same_object_other_id', state)
+        negative(f'{name}_wrong_manifest', frame(kind, payload), 'completion_tag',
+                 'same_object_other_budget', state)
+        other_name = 'complete_ack' if kind == 7 else 'complete'
+        negative(f'{name}_wrong_purpose', frame(kind, bytes_for(other_name)[28:-4]),
+                 'completion_tag', 'manifest', state)
+    return {
+        'integrity.json': integrity,
+        'chunk-math.json': math,
+        'wire-messages.json': dict(sources=sources, vectors=wire),
+        'invalid-messages.json': dict(vectors=invalid),
+    }
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--check',action='store_true');a=p.parse_args()
-    ROOT.mkdir(exist_ok=True)
-    for name,data in fixture_sets().items():
-        content=json.dumps(data,indent=2,ensure_ascii=True)+'\n'; path=ROOT/name
-        if a.check:
-            assert path.read_text()==content, f'fixture drift: {name}'
-        else: path.write_text(content)
-    print('6 fixture files '+('match generator' if a.check else 'generated'))
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+    for name, data in fixture_sets().items():
+        content = json.dumps(data, indent=2) + '\n'
+        path = ROOT / name
+        if args.check:
+            if path.read_text() != content:
+                raise SystemExit(f'fixture drift: {name}')
+        else:
+            path.write_text(content)
+    print('Four generated fixture files ' + ('match' if args.check else 'updated'))
 
-if __name__=='__main__': main()
+
+if __name__ == '__main__':
+    main()

@@ -1,32 +1,103 @@
-# Storage and persistence contract (normative)
+# Storage and persistence (normative)
 
-## 1. Abstract adapter and durability
+## 1. Adapter contract
 
-A conforming persistent implementation provides an immutable random-access source of known length, destination with exact logical length and bounded positional IO, and durable metadata transactions or equivalent ordering guarantees. The application can supply these, or the library can offer file/database adapters. No on-disk binary layout is standardized. A durable commit means survives process termination and device restart under the documented storage/platform guarantees; not a promise against arbitrary hardware failure or filesystem corruption. A memory-only adapter must declare its limitations.
+Use checked bounded ranges over an exact logical length and support
+incremental I/O. A view must enforce translated bounds, ownership and
+isolation even if it shares a backing object. Unwritten bytes are not
+validated progress. Sender source is pinned, snapshotted or contractually
+immutable throughout active work and must reopen with the same identity
+after restart. Receiver destination is private until sealed. External
+writes during receive or verification violate the adapter contract.
 
-Read operations must distinguish short read/EOF/error from valid data. Destination allocation may be sparse, but zero-filled unreceived ranges are never valid merely because bytes exist. Checked ranges and exact L are mandatory. A destination is private to the transfer until sealed; no concurrent external writes. Source must be pinned, snapshotted or contractually immutable until completion/abandonment. Detect known mutation, length change or chunk CRC mismatch and fail locally. CRC alone cannot prove immutability; app must guarantee it. On recovery, sender computes SHA list from same immutable bytes. If source cannot be reopened reliably, fail or explicitly pause for restoration, never silently switch sources.
+An interrupted or failed write must leave other committed ranges intact,
+or the adapter must recover them or identify the entire set of potentially
+affected ranges before use. Clear affected progress conservatively in the
+same recovered checkpoint and recheck or refill under the governing phase.
+In ordinary receive return to RECEIVING if holes are found. In repair return
+to REPAIR using the retained recovery list. In WAIT_RECOVERY or SCAN_RECOVERY
+clear affected V bits without leaving the recovery phase. The scan skips
+already invalidated indexes. An adapter unable to prove isolation or identify
+every affected range must provide a recoverable isolation mechanism
+or fail the transfer safely. Report post-verification storage loss
+separately from historical completion.
 
-## 2. Required persistent records
+Both roles may pause on explicitly retryable I/O or resource unavailability.
+Resume only by application action, preserving durable invariants. Fatal I/O
+ends active work. Detectable source identity, length or CRC or whole
+SHA mismatch during sender checks is SOURCE_CHANGED. An exact-read
+failure due to a known shortened source is a length mismatch.
+An unavailable source may be restored only with the original binding.
 
-Sender active: key/role, immutable manifest, stable source reference/length, offered status, and expiration/retention metadata or application reference. Pending send bitmaps and scheduled output may be volatile. Recovery list may be recomputed. Sender terminal success: key/role, whole digest, B, success status and retention policy; no source needed. Other terminal sender: key/role and failure/abandonment status, retention policy.
+## 2. Persistent records
 
-Receiver active: key/role, immutable manifest, stable destination reference, V received bitmap, A requested bitmap, phase, recovery request authorization flag, recovery list if accepted, and local expiration/retention metadata or app reference. V and A have N bits; unused bits zero. Pending outputs and scan scratch may be volatile. Receiver verified: sealed destination reference or application handoff record, digest, B, verified/confirmed status and retention metadata; retain enough canonical MANIFEST information to compare exact duplicate (may retain SHA-256 fingerprint of canonical payload rather than full list after verification, with usual cryptographic equality assumption). Terminal failure: key/role/status/reason and retention metadata. App-owned deadlines must be restored or explicitly reapplied.
+Sender active records retain key/role, immutable manifest including M,
+stable source reference, status and timing metadata or app policy
+reference. Pending output, cursors and the recovery cache can be volatile.
+Sender terminal success retains key/role, M, B and terminal status/retention.
+
+Receiver active records retain key/role, immutable manifest including M,
+stable destination reference, durable validated bitmap V, phase and
+timing metadata or policy reference. After list acceptance also retain its
+ordered hashes and identity. V has exactly N defined bits with unused high bits zero. Verify
+and scan jobs may restart from a prior committed checkpoint. There is no
+persisted request authorization. A verified record retains key/role, M, B,
+whole digest, sealed destination reference or durable application handoff
+record, verified/confirmed and expiration state, and retention policy.
+Terminal failure and abandonment retain key/role, reason and retention.
+A terminal record also retains any engine-owned cleanup obligation until
+completed or transferred to a durable cleanup journal.
 
 ## 3. Commit ordering
 
-1. Before initial sender offer, commit source reference and complete immutable manifest. Before receiver accepts/request, reserve destination and commit manifest and initial state. If allocation and metadata cannot be atomic, use recoverable staging/orphan cleanup.
-2. Before handing out REQUEST_DATA, commit A for the selected indexes; before handing out REQUEST_RECOVERY commit its authorization flag and WAIT_RECOVERY phase. Duplicate requests may be regenerated after crash.
-3. For valid chunk, write exact bytes to destination, make bytes durable, then durably set V (or perform one atomic transaction including bytes and V). Do not expose validated progress before commit. If write durable but bit not committed, retransmission is safe; do not infer validity from unmarked bytes. A failed write never sets V. Batching is allowed if ordered durability is preserved and progress/output is not prematurely exposed.
-4. Before recovery scanning, commit accepted recovery list and phase; at scan end atomically commit REPAIR and V/A invalidation (or a journal that restores same invariant). Never advertise repair request until invalidation committed. Scan may restart if interrupted before atomic transition.
-5. Before exposing completed output or handing out COMPLETE, ensure all bytes and logical length durable and final SHA matches; commit sealed state and completion status. If crash during verification, repeat hash. If output publication is separate, record a recoverable handoff; do not promise exactly-once external application actions.
-6. Before ACK or source release, commit sender SENT_COMPLETE tombstone. Before reporting receiver confirmed, commit CONFIRMED. A crash after terminal commit but before output handoff is handled by retries; no source needed for ACK. Persist terminal cancellation/expiry before deleting active storage. Explicit purge after policy expiration may remove recognition.
+1. Before an offer or DATA, commit sender manifest and stable source
+   binding. Before acceptance becomes observable, commit exact manifest
+   and destination reservation with initial phase/progress. Use recoverable
+   staging for allocations outside the state transaction.
+2. Commit exact bytes and logical length durably before publishing the
+   validated bit or publish both atomically. A crash before progress commit
+   permits redundant retransmission. A failed durability barrier cannot
+   publish V. Batching follows the same order.
+3. Publish a recovery transition as a checkpoint of phase, applicable
+   integrity metadata and conservative progress. The first recovery list
+   and SCAN_RECOVERY publish together. Scan results become visible only
+   when recovery phase and invalidations publish together. A crash
+   cannot restore repair checks with ordinary-only validated progress.
+4. Ensure exact durable object, matching final SHA and durable seal before
+   committing VERIFIED or use one atomic seal/status transaction. Do not
+   expose successful output or hand off COMPLETE until the commit. A
+   seal interrupted before status publication must permit a safe retry
+   or recoverable final publication. A separate external publication
+   requires a recoverable handoff and idempotent app effects.
+5. Commit SENT_COMPLETE before ACK or release of its source binding.
+   Commit CONFIRMED before reporting it. Commit local terminal
+   cancellation, expiry or failure before releasing active storage.
+   Retried completion after restart uses only retained terminal metadata.
 
-If metadata store cannot guarantee atomic transition, use WAL/journal/copy-on-write or a documented replay scheme. A file adapter may need fsync/fdatasync, atomic replace and directory sync as appropriate to filesystem; simply calling buffered `flush()` is not necessarily sufficient. Avoid filesystem-specific assumptions in wire spec. Durability calls must be checked for errors; do not report success on failure. Persisted records are local data, not wire messages.
+The normative contract is recoverable atomic publication, achievable with
+transactions, a journal or equivalent replay. An adapter must document its
+failure model and barriers. Buffered flush alone may lack durability.
+Adapter read validation and checkpoint verification are local, with no
+storage-specific wire representation.
 
-## 4. Restore and storage corruption
+## 4. Restore and ownership
 
-Restore validates persisted scalar ranges, record version (local), bitmaps, phase invariants, source/destination reference and size. Invalid records fail safely rather than allocating uncontrolled resources or claiming success. Reconcile staged orphan files by adapter policy. In active receive, V implies durable bytes at time of commit; later latent storage corruption may be caught by final SHA and recovery scan. An implementation may revalidate V on restore; if clearing invalid bits in normal RECEIVING, clear A for those bits too and request again. In REPAIR use both hashes; never downgrade to normal phase. In VERIFY or SCAN repeat the interrupted job; if it had already committed next phase, restore next phase instead. Restore active sender by reoffer on explicit retry; pending DATA can be lost. Restore VERIFIED by retry COMPLETE; SENT_COMPLETE handles repeat COMPLETE even after source deletion. Do not automatically trust a missing/unsealed destination as verified output; if it was already handed off, status still records historical verified success, not current availability. Unexpected loss of output is reported separately, not fabricated replacement data.
+Validate record version, key, bounded scalar values, phase, bitmap and hash
+metadata, and reopen exact storage as applicable. Check ordered durability
+invariants before exposing status or work. Malformed local records fail
+closed. Resume verification/scan when their result lacks a checkpoint.
+Optional revalidation can clear suspect normal progress or repair progress
+using the governing checks. It must preserve the recovery phase and
+metadata. Verified outcome remains queryable after handoff without asserting
+that output is still available. The application must provide fresh admission
+and reschedule outstanding work after restart as appropriate.
 
-## 5. Ownership and quotas
-
-Application owns filenames, final publishing, cleanup, permissions, storage reservations, external side effects and deadlines. No remote path is accepted. Engine may keep completed output until app takes ownership or explicitly deletes it; do not delete output merely because ACK arrives. Tombstone retains no object bytes by necessity. Retain all metadata required for its terminal behavior. Bound active and terminal records; at quota refuse new work until app purges eligible records. Maintain independent records for multiple contexts. Storage views must preserve bounds, durability and exclusivity even if backed by a larger parent object. Implementation must document exact guarantees and limitations of each adapter.
+The application owns any source or destination it supplies as
+application-owned. The engine releases references or emits cleanup
+eligibility and must not delete those objects. Engine-owned staging and
+output have durable ownership until release or documented durable handoff.
+Record engine-owned cleanup before deletion, make it replayable and
+idempotent, and disambiguate storage incarnation so repeated deletion
+cannot target a replacement. Reconcile unfinished staging allocations on
+restore. Neither ACK nor expiration alone deletes verified output.
+Quota and retention policy must account for pending cleanup.

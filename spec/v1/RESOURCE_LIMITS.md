@@ -1,34 +1,80 @@
 # Capacity arithmetic and resource policy (normative)
 
-## Generic mathematics
+## Generic layout
 
-For integer L >= 0, C > 0, `N = L // C + (1 if L % C != 0 else 0)`; avoid `(L+C-1)` overflow. For i in [0,N), `offset = i*C`, `length = min(C,L-offset)`. For zero L, no valid chunk index. A bitmap has `N//8 + (1 if N%8 else 0)` bytes. Check products, sums, signed conversions and native allocation lengths. Generic math is independent of limits below and may use a wider representation than wire V1.
+For integer length L ≥ 0 and nominal chunk length C > 0, derive
+`N = L // C + (1 if L % C else 0)`. Index i in [0,N) has
+`offset = i*C` and `length = min(C,L-offset)`. An empty object has no
+indexes. A bitmap has `N//8 + (1 if N%8 else 0)` octets. Validate ranges
+and signed/native conversions before arithmetic, allocation or I/O.
+Generic reconstruction can use a wider representation than V1.
 
 ## V1 capacity
 
-B is the negotiated-by-application (not on-wire negotiation) maximum total encoded frame size, including TACR header/trailer, excluding external framing/encryption. C is the nominal chunk payload size. Both are fixed in MANIFEST, each u32. Require:
+B includes the 32-byte envelope and excludes transport overhead. It is
+selected out of band and fixed in MANIFEST along with C and L. Require:
 
-* `92 <= B <= 2^32-1` (empty MANIFEST length 92).
-* `1 <= C <= B-36` (nominal full DATA must fit even if actual last chunk is shorter or L=0).
-* `0 <= L <= min(2^64-1, 2^61-1)` (SHA-256 input bit length must be less than 2^64).
-* `N = ceil(L/C) <= 2^32-1`; manifest entry count equals N.
-* `92+4*N <= B` and `40+32*N <= B` (ordinary and recovery manifests respectively).
-* `32+ceil(N/8) <= B` and `64 <= B` (request and completion; implied by prior rules).
-* Local and application quotas pass. Both peers must be able to accept B and store L; no automatic negotiation. An application selecting a smaller budget on a replacement transport must provide external framing/fragmentation or wait for a capable path; V1 cannot resize a transfer.
+- `112 ≤ B ≤ 2^32-1`, `1 ≤ C ≤ B-36`.
+- L is an encoded u64. SHA-256 input must fit its bit-length field, so
+  `L ≤ 2^61-1`; this check is redundant after valid V1 capacity arithmetic.
+- `112+4*N ≤ B` and `64+32*N ≤ B`.
+- `32+ceil(N/8) ≤ B` and `64 ≤ B` follow from the previous bounds.
+  No bitmap request is emitted when N is zero.
+- Both implementations and the application must support B, C, N, L and
+  the required state. The application must deliver whole TACR frames even
+  after a transport change, using external framing as needed.
 
-For valid B and C:
+For valid B and C, `Ncap = min((B-112)//4, (B-64)//32)` and
+`Lcap = C*Ncap`. At the wire ceiling Ncap is 134,217,725, below the u32
+index bound. No valid layout exceeds the whole-object SHA limit. For a
+nonempty object and positive Ncap, the smallest candidate C is
+`ceil(L/Ncap)`; it must fit `B-36`. With Ncap zero only empty objects
+fit. Use integer arithmetic. Reject invalid B or C before subtracting.
 
-```
-Ncap(B) = min(2^32-1, (B-92)//4, (B-40)//32)
-Lcap(B,C) = min(2^61-1, C*Ncap(B))
-```
+Minimum frame budget for a fixed layout is the maximum of the two
+manifest lengths and `36+C`; the other types fit automatically. At a
+tight budget `B=C+36` feasibility is monotonic in C, so a bounded binary
+search is sufficient. At C=80, B=116 fits one chunk. At B=65536 and
+C=65500, Ncap=2046 and Lcap=134013000. At the wire ceiling C=4294967259,
+Lcap=576460734452465775. These are geometry bounds, not device quotas.
 
-If B,C invalid, return error, not zero. With independent local object/chunk-count quotas, take their minimum as well. For given L,B and Ncap>0, smallest feasible C is `max(1, ceil(L/Ncap))` (must be <= B-36); if Ncap=0 only empty object fits. For L=0 use C>=1 within budget. Maximum frame size needed by a proposed layout, using nominal DATA capacity even for empty, is `max(92+4*N,40+32*N,36+C,32+ceil(N/8),64)`. This can be the declared B; B may be larger. If the application chooses tight B=C+36, Ncap becomes `min((C-56)//4,(C-4)//32,2^32-1)` for C>=56. For a nonempty transfer in this tight profile C>=60; at C=60, B=96, Ncap=1. The ordinary manifest dominates at small sizes; recovery dominates at large sizes. There is no universal power-of-two constraint or arbitrary 64 MiB cap.
+## Capability profiles
 
-For given L and a tight budget B=C+36, compute minimum C via binary search over permitted positive integers: feasibility is monotonic (N falls or stays constant, capacity rises). Do not use floating-point quadratic approximations for admission. For external overhead, app chooses B such that external encoded length of B bytes fits transport, including variable expansion; C may be as high as B-36. Example B=65536, C=65500 yields Ncap=2046 and Lcap=134013000 bytes. B=1048576, C=1048540 yields 32766 chunks, Lcap=34356461640 bytes. See generated exact vectors. 
+A general-purpose V1 implementation MUST support both roles for at
+least one active transfer with every wire-valid shape satisfying
+`B ≤ 65536` and `L ≤ 1048576`, including empty transfers and recovery.
+Provide a documented configuration that exercises this baseline. This
+requires the ability to address and store the object through an adapter;
+it does not require an object-sized memory buffer. Constrained implementations
+MAY declare smaller supported ranges and MUST identify themselves as
+constrained. Larger ranges MAY be supported. Publish supported ranges and
+expose effective limits. Admission policy, occupied slots, transport
+budgets and available storage still determine whether an individual offer
+can proceed. V1 carries no capacity negotiation.
 
 ## Resource policy
 
-Every engine MUST have finite limits on accepted frame length B, C, L, N, active transfers and offers (per context and total), aggregate destination/source reservation, metadata and pending work, retained terminal records, and output work per call. Limits are configured out of band. A receiver must reject an offer before committing if the declared B, source size, worst-case recovery manifest or needed persistent state cannot be supported. An offered ID MUST NOT allocate a full destination before app admission. No universal minimum device capacity is mandated; implementations MUST document supported ranges and expose effective limits. The implementation guide gives an example profile, not a wire cap. Numeric wire values do not grant resource permission.
+Set finite limits on frame length, C, L, N, pending offers and active
+transfers per context and overall, aggregate storage, metadata, terminal
+records, and outgoing work. Budget both manifest lists, including reserved
+sender recovery cache capacity for accepted work, and all progress and
+pending bitmaps. Allocate destination only as part of explicit acceptance.
+Decline new work if quotas cannot be reserved. Application policy governs
+deadlines, terminal retention and explicit purge.
 
-MUST bound memory by configured limits and use incremental IO: no whole-object copy or list of all DATA frames. For a transfer, typical transient memory is bounded by a few frames of size B, small IO buffers and bounded metadata/bitmaps; implementations may use storage-backed lists. Manifest preparation and hashing should stream in bounded blocks. For source/destination view use checked base+offset. Bound CPU per scheduling operation or expose incremental jobs so applications can yield; never automatically amplify malformed or unknown messages. Quotas must include recovery list, requested/received/pending bitmaps, and tombstones. If a quota cannot be reserved, reject/pause locally without claiming success. Retained tombstones may be purged only under explicit app policy, with the lost guarantee documented; do not silently evict live state. Deadline and retry policies are local (STATE_MACHINE).
+Bound memory independently of L with incremental I/O, bounded frames and
+metadata that may be storage-backed. Never queue an entire object's DATA
+frames. Document maximum frames per pull, bytes per job step and whether I/O may block. One bounded frame may
+be the atomic input/output unit. Expose preparation, whole-object hashing,
+recovery generation and scanning as schedulable steps with bounded I/O
+and CPU per step independent of L (or a documented smaller object bound
+that allows the whole job within the step budget).
+
+On restore under decreased quotas, first validate metadata safely under
+bounded work. Report an incompatible active record as paused for
+resources without changing geometry, marking work complete, or deleting
+data. It can resume when compatible limits are restored or be explicitly
+abandoned. Metadata and duplicate recognition for terminal records must
+remain available through a supported retention path or be explicitly
+purged. A smaller current delivery budget changes scheduling feasibility,
+never the retained B or chunk boundaries.

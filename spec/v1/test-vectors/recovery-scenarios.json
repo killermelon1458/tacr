@@ -1,49 +1,64 @@
 {
-  "format": "Declarative scripts; action strings are ordered harness operations, not protocol messages. Frame names refer to wire-messages.json. App controls request selections and retry.",
-  "scenarios": [
+  "scenarios":[
     {
-      "name": "crc_collision_repair",
-      "steps": [
-        "accept sample; request all; deliver collision_data_0,data_1,data_2",
-        "assert normal CRC passes; final SHA fails; no COMPLETE",
-        "pull request_recovery; drop; retry; deliver request_recovery",
-        "deliver recovery_manifest; scan",
-        "assert V={1,2}, A excludes 0; request index 0",
-        "deliver collision_data_0; reject stronger hash",
-        "deliver data_0; final SHA passes; complete handshake"
-      ],
-      "expected": [
-        "only index 0 replaced",
-        "exact sample bytes",
-        "one recovery phase",
-        "no unverified output"
+      "name":"repair_checkpoint",
+      "steps":[
+        {"op":"setup","role":"receiver","manifest":"manifest","phase":"RECEIVING","expect":{"missing":[0,1,2]}},
+        {"op":"receive","frame":"collision_data_0","expect":{"validated":[0]}},
+        {"op":"receive","frame":"data_1","expect":{"validated":[0,1]}},
+        {"op":"receive","frame":"data_2","expect":{"phase":"VERIFY_NORMAL"}},
+        {"op":"work","expect":{"phase":"WAIT_RECOVERY","verified":false}},
+        {"op":"receive","frame":"recovery_body_corruption","expect":{"phase":"WAIT_RECOVERY","verified":false}},
+        {"op":"receive","frame":"recovery_manifest","expect":{"phase":"SCAN_RECOVERY"}},
+        {"op":"work","cut":"before_repair_checkpoint","expect":{"phase":"SCAN_RECOVERY","validated":[0,1,2]}},
+        {"op":"restart","expect":{"phase":"SCAN_RECOVERY"}},
+        {"op":"work","expect":{"phase":"REPAIR","missing":[0]}},
+        {"op":"restart","expect":{"phase":"REPAIR","missing":[0]}},
+        {"op":"retry","expect":{}},
+        {"op":"pull","expect":{"frame":"request_0"}},
+        {"op":"receive","frame":"collision_data_0","expect":{"missing":[0]}},
+        {"op":"receive","frame":"data_0","expect":{"phase":"VERIFY_REPAIR"}},
+        {"op":"work","expect":{"phase":"VERIFIED","verified":true}}
       ]
     },
     {
-      "name": "restart_during_scan_and_repair",
-      "steps": [
-        "enter recovery with collision_data_0; request and accept recovery_manifest",
-        "crash before scan commit; restore and rescan",
-        "commit repair invalidation; crash before request; restore",
-        "request index 0; deliver data_0; verify; complete"
-      ],
-      "expected": [
-        "recovery state survives",
-        "no return to ordinary verification",
-        "exact bytes"
+      "name":"multiple_holes",
+      "steps":[
+        {"op":"setup","role":"receiver","manifest":"two_chunk_manifest","phase":"RECEIVING","expect":{"missing":[0,1]}},
+        {"op":"receive","frame":"two_chunk_collision_0","expect":{"validated":[0]}},
+        {"op":"receive","frame":"two_chunk_collision_1","expect":{"phase":"VERIFY_NORMAL"}},
+        {"op":"work","expect":{"phase":"WAIT_RECOVERY"}},
+        {"op":"receive","frame":"two_chunk_recovery","expect":{"phase":"SCAN_RECOVERY"}},
+        {"op":"work","expect":{"phase":"REPAIR","missing":[0,1]}},
+        {"op":"retry","expect":{}},
+        {"op":"pull","expect":{"request_indexes":[0,1]}}
       ]
     },
     {
-      "name": "inconsistent_recovery",
-      "steps": [
-        "construct manifest with incorrect whole SHA but correct per-chunk CRC; accept; deliver all original chunks",
-        "normal verification fails; request recovery; deliver correct per-chunk SHA list",
-        "scan finds no mismatch; final repair verification fails"
-      ],
-      "expected": [
-        "FAILED(INTEGRITY_INCONSISTENCY)",
-        "no second recovery",
-        "no COMPLETE"
+      "name":"cached_recovery_and_source_change",
+      "steps":[
+        {"op":"setup","role":"sender","manifest":"manifest","expect":{"phase":"OFFERED"}},
+        {"op":"pull","expect":{"frame":"manifest"}},
+        {"op":"receive","frame":"request_recovery","expect":{}},
+        {"op":"receive","frame":"request_recovery","expect":{}},
+        {"op":"work","expect":{"completed_recovery_passes":1}},
+        {"op":"pull","expect":{"frame":"recovery_manifest"}},
+        {"op":"repeat","count":8,"input":"request_recovery","pulls_per_input":1,"expect":{"completed_recovery_passes":1}},
+        {"op":"restart","cache":"volatile","expect":{"completed_recovery_passes":0}},
+        {"op":"substitute_source","index":0,"source_from":"collision_data_0","expect":{}},
+        {"op":"receive","frame":"request_recovery","expect":{}},
+        {"op":"work","expect":{"phase":"FAILED","reason":"SOURCE_CHANGED"}},
+        {"op":"pull","expect":{"frame":null}}
+      ]
+    },
+    {
+      "name":"interrupted_neighbor_write_in_repair",
+      "steps":[
+        {"op":"setup","role":"receiver","manifest":"manifest","phase":"REPAIR","validated":[1,2],"expect":{"missing":[0]}},
+        {"op":"receive","frame":"data_0","cut":"interrupted_write","affected":[0,1],"expect":{}},
+        {"op":"restart","expect":{"phase":"REPAIR","missing":[0,1],"validated":[2]}},
+        {"op":"retry","expect":{}},
+        {"op":"pull","expect":{"request_indexes":[0,1]}}
       ]
     }
   ]

@@ -1,92 +1,91 @@
 {
-  "format": "Declarative scripts; action strings are ordered harness operations, not protocol messages. Frame names refer to wire-messages.json. App controls request selections and retry.",
   "scenarios": [
     {
-      "name": "normal_subset_loss_and_completion",
+      "name": "admission_race",
       "steps": [
-        "create sender sample; pull manifest; drop",
-        "sender retry; deliver manifest; receiver explicitly accepts",
-        "receiver request indexes 0,2; deliver request_0_2",
-        "pull data_0; drop; pull data_2; deliver twice",
-        "assert V={2}; receiver retry index 0; deliver request_0; deliver data_0",
-        "receiver request index 1; deliver request_1; deliver data_1",
-        "receiver verifies; deliver complete; sender commits success and releases source",
-        "drop complete_ack; restart both; receiver retry; deliver complete; deliver complete_ack"
-      ],
-      "expected": [
-        "receiver CONFIRMED",
-        "sender SENT_COMPLETE",
-        "exact sample bytes",
-        "no duplicate writes",
-        "no source required for second ACK"
+        {"op":"receive","frame":"empty_manifest","expect":{"offer":"h1","destination":false}},
+        {"op":"receive","frame":"empty_manifest","expect":{"offer":"h1","notifications":1}},
+        {"op":"receive","frame":"conflict_over_retained_budget","expect":{"offer":"h1","reason":"MANIFEST_CONFLICT"}},
+        {"op":"expire","target":"h1","expect":{"offer":null}},
+        {"op":"receive","frame":"conflict_over_retained_budget","expect":{"offer":"h2"}},
+        {"op":"accept","target":"h1","expect":{"reason":"STALE_OFFER","destination":false}},
+        {"op":"accept","target":"h2","expect":{"manifest":"conflict_over_retained_budget","missing":[0]}},
+        {"op":"accept","target":"h2","expect":{"reason":"STALE_OFFER"}}
       ]
     },
     {
-      "name": "unrequested_unknown_and_context",
-      "steps": [
-        "deliver data_0 to UNKNOWN; discard",
-        "deliver manifest; do not accept; deliver data_0; discard",
-        "accept manifest; request index 0; deliver data_1; discard",
-        "deliver data_0 in wrong context; discard",
-        "deliver data_0 in correct context",
-        "request remaining indexes and complete"
-      ],
-      "expected": [
-        "no state from unknown DATA",
-        "V={0} before remaining requests",
-        "exact bytes after completion"
+      "name":"over_retained_budget_conflict",
+      "steps":[
+        {"op":"receive","frame":"empty_manifest","expect":{"offer":"h1"}},
+        {"op":"accept","target":"h1","expect":{"phase":"VERIFY_NORMAL"}},
+        {"op":"receive","frame":"conflict_over_retained_budget","local_cap":115,"expect":{"phase":"VERIFY_NORMAL"}},
+        {"op":"receive","frame":"conflict_over_retained_budget","local_cap":116,"expect":{"phase":"FAILED","reason":"MANIFEST_CONFLICT"}}
       ]
     },
     {
-      "name": "restart_lost_request_and_write",
-      "steps": [
-        "accept manifest; durably authorize all; drop request_all",
-        "restart receiver; retry request_all; deliver to sender",
-        "deliver data_0; crash receiver after durable bytes before V commit",
-        "restart receiver; retry missing; deliver all requested chunks; verify",
-        "complete handshake"
-      ],
-      "expected": [
-        "uncommitted bit not treated as received",
-        "exact bytes",
-        "no false progress"
+      "name":"sender_fairness",
+      "steps":[
+        {"op":"setup","role":"sender","manifest":"manifest","expect":{"phase":"OFFERED"}},
+        {"op":"pull","expect":{"frame":"manifest"}},
+        {"op":"pull","expect":{"frame":null}},
+        {"op":"receive","frame":"request_0_2","expect":{"pending":[0,2]}},
+        {"op":"repeat","count":3,"input":"request_0","pulls_per_input":1,"expect":{"handed_off_includes":["data_2"]}}
       ]
     },
     {
-      "name": "empty",
-      "steps": [
-        "create empty; deliver empty_manifest; explicitly accept",
-        "verify; deliver empty_complete; deliver empty_complete_ack"
-      ],
-      "expected": [
-        "no REQUEST_DATA or DATA",
-        "verified empty object"
+      "name":"restore_and_handoff_filter",
+      "steps":[
+        {"op":"receive","frame":"manifest","expect":{"offer":"h1"}},
+        {"op":"receive","frame":"data_0","expect":{"destination":false}},
+        {"op":"accept","target":"h1","expect":{"missing":[0,1,2]}},
+        {"op":"restart","expect":{"phase":"RECEIVING","missing":[0,1,2]}},
+        {"op":"retry","expect":{}},
+        {"op":"receive","frame":"data_2","expect":{"validated":[2]}},
+        {"op":"pull","expect":{"request_indexes":[0,1]}},
+        {"op":"receive","frame":"data_0","cut":"after_bytes_before_progress","expect":{"validated":[2]}},
+        {"op":"restart","expect":{"missing":[0,1]}},
+        {"op":"retry","selection":[1],"expect":{}},
+        {"op":"pull","expect":{"frame":"request_1"}},
+        {"op":"receive","frame":"data_1","expect":{"missing":[0]}},
+        {"op":"retry","selection":[0],"expect":{}},
+        {"op":"pull","expect":{"frame":"request_0"}},
+        {"op":"receive","frame":"data_0","expect":{"phase":"VERIFY_NORMAL"}},
+        {"op":"work","expect":{"phase":"VERIFIED","verified":true}}
       ]
     },
     {
-      "name": "expiry_and_late_frames",
-      "steps": [
-        "accept sample; request all; expire receiver before complete",
-        "deliver data_0; deliver identical manifest; ignore",
-        "expire sender; deliver complete; ignore",
-        "retain tombstones; purge only by application action"
-      ],
-      "expected": [
-        "no success",
-        "no resurrection while retained"
+      "name":"retained_verified_after_lost_completion",
+      "steps":[
+        {"op":"setup","role":"receiver","manifest":"manifest","phase":"VERIFIED","expect":{"verified":true}},
+        {"op":"pull","expect":{"frame":"complete"}},
+        {"op":"expire","expect":{"phase":"VERIFIED_UNCONFIRMED_EXPIRED","verified":true}},
+        {"op":"retry","expect":{}},
+        {"op":"pull","expect":{"frame":null}},
+        {"op":"receive","frame":"manifest","expect":{"verified":true}},
+        {"op":"pull","expect":{"frame":"complete"}},
+        {"op":"receive","frame":"complete_ack","expect":{"phase":"CONFIRMED","verified":true}},
+        {"op":"purge","expect":{"recognized":false}},
+        {"op":"receive","frame":"manifest","expect":{"offer":"h1","destination":false}}
       ]
     },
     {
-      "name": "confirmation_expiry",
-      "steps": [
-        "complete sample reconstruction; deliver complete; drop ACK",
-        "expire receiver confirmation wait; query output",
-        "deliver matching late ACK if implementation supports late confirmation"
-      ],
-      "expected": [
-        "verified bytes remain available unless app released them",
-        "VERIFIED_UNCONFIRMED_EXPIRED or CONFIRMED if late ACK supported",
-        "sender success unchanged"
+      "name":"ack_after_sender_restart_and_release",
+      "steps":[
+        {"op":"setup","role":"sender","manifest":"manifest","expect":{"phase":"OFFERED"}},
+        {"op":"receive","frame":"complete","expect":{"phase":"SENT_COMPLETE","release_eligible":true}},
+        {"op":"pull","expect":{"frame":"complete_ack"}},
+        {"op":"release","target":"source","expect":{"source_available":false}},
+        {"op":"restart","expect":{"phase":"SENT_COMPLETE"}},
+        {"op":"receive","frame":"complete","expect":{"phase":"SENT_COMPLETE"}},
+        {"op":"pull","expect":{"frame":"complete_ack"}}
+      ]
+    },
+    {
+      "name":"capacity_pause_and_resume",
+      "steps":[
+        {"op":"setup","role":"receiver","manifest":"manifest","phase":"RECEIVING","expect":{"missing":[0,1,2]}},
+        {"op":"restart","local_cap":159,"expect":{"paused":"resources","B":192,"manifest":"manifest"}},
+        {"op":"resume","local_cap":192,"expect":{"paused":null,"missing":[0,1,2],"B":192}}
       ]
     }
   ]
