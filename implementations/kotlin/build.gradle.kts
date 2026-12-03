@@ -2,10 +2,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     kotlin("jvm") version "2.2.10"
+    `maven-publish`
 }
 
+// Library version (not the TACR V1 wire version, which is fixed by the specification).
 group = "tacr"
-version = "0.1.0-draft2"
+version = "0.1.0-alpha.1"
 
 repositories {
     mavenCentral()
@@ -21,6 +23,34 @@ java {
     // Java 8 bytecode keeps the library loadable by Android D8 on old API levels.
     sourceCompatibility = JavaVersion.VERSION_1_8
     targetCompatibility = JavaVersion.VERSION_1_8
+    withSourcesJar()
+}
+
+// Reproducible archives: fixed entry order and timestamps.
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+// Library publication only (the interop driver jar is never published).
+// ./gradlew publish  ->  Maven layout under build/repo (local file repository; nothing is uploaded).
+publishing {
+    publications {
+        create<MavenPublication>("library") {
+            artifactId = "tacr-kotlin"
+            from(components["java"])
+            pom {
+                name.set("TACR V1 for Kotlin/JVM")
+                description.set("Transport-Agnostic Chunking and Reconstruction, V1 (development draft; spec 0afdc1f)")
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = "localBuild"
+            url = uri(layout.buildDirectory.dir("repo"))
+        }
+    }
 }
 
 kotlin {

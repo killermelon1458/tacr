@@ -149,3 +149,11 @@ one active transfer per role.
   multiple threads but are not concurrent.
 - A call blocks on storage I/O for at most one frame or one work step.
 - The engine owns no thread, timer or clock.
+
+## Release 0.1.0-alpha.1 (local prerelease)
+
+- Build the library and publish it to a local Maven repository: `./gradlew publish`. Output goes to `build/repo`; nothing is uploaded.
+- Coordinates: `tacr:tacr-kotlin:0.1.0-alpha.1`. The release includes a sources jar. The only runtime dependency is kotlin-stdlib.
+- Integration guide: [docs/INTEGRATION_KOTLIN.md](docs/INTEGRATION_KOTLIN.md).
+- Standalone example: [examples/integration](examples/integration).
+- The interop test driver (`./gradlew interopJar`) is separate and is not published.
