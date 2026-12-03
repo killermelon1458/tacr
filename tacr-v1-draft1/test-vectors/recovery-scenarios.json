@@ -1,0 +1,50 @@
+{
+  "format": "Declarative scripts; action strings are ordered harness operations, not protocol messages. Frame names refer to wire-messages.json. App controls request selections and retry.",
+  "scenarios": [
+    {
+      "name": "crc_collision_repair",
+      "steps": [
+        "accept sample; request all; deliver collision_data_0,data_1,data_2",
+        "assert normal CRC passes; final SHA fails; no COMPLETE",
+        "pull request_recovery; drop; retry; deliver request_recovery",
+        "deliver recovery_manifest; scan",
+        "assert V={1,2}, A excludes 0; request index 0",
+        "deliver collision_data_0; reject stronger hash",
+        "deliver data_0; final SHA passes; complete handshake"
+      ],
+      "expected": [
+        "only index 0 replaced",
+        "exact sample bytes",
+        "one recovery phase",
+        "no unverified output"
+      ]
+    },
+    {
+      "name": "restart_during_scan_and_repair",
+      "steps": [
+        "enter recovery with collision_data_0; request and accept recovery_manifest",
+        "crash before scan commit; restore and rescan",
+        "commit repair invalidation; crash before request; restore",
+        "request index 0; deliver data_0; verify; complete"
+      ],
+      "expected": [
+        "recovery state survives",
+        "no return to ordinary verification",
+        "exact bytes"
+      ]
+    },
+    {
+      "name": "inconsistent_recovery",
+      "steps": [
+        "construct manifest with incorrect whole SHA but correct per-chunk CRC; accept; deliver all original chunks",
+        "normal verification fails; request recovery; deliver correct per-chunk SHA list",
+        "scan finds no mismatch; final repair verification fails"
+      ],
+      "expected": [
+        "FAILED(INTEGRITY_INCONSISTENCY)",
+        "no second recovery",
+        "no COMPLETE"
+      ]
+    }
+  ]
+}

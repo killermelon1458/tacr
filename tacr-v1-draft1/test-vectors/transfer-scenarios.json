@@ -1,0 +1,93 @@
+{
+  "format": "Declarative scripts; action strings are ordered harness operations, not protocol messages. Frame names refer to wire-messages.json. App controls request selections and retry.",
+  "scenarios": [
+    {
+      "name": "normal_subset_loss_and_completion",
+      "steps": [
+        "create sender sample; pull manifest; drop",
+        "sender retry; deliver manifest; receiver explicitly accepts",
+        "receiver request indexes 0,2; deliver request_0_2",
+        "pull data_0; drop; pull data_2; deliver twice",
+        "assert V={2}; receiver retry index 0; deliver request_0; deliver data_0",
+        "receiver request index 1; deliver request_1; deliver data_1",
+        "receiver verifies; deliver complete; sender commits success and releases source",
+        "drop complete_ack; restart both; receiver retry; deliver complete; deliver complete_ack"
+      ],
+      "expected": [
+        "receiver CONFIRMED",
+        "sender SENT_COMPLETE",
+        "exact sample bytes",
+        "no duplicate writes",
+        "no source required for second ACK"
+      ]
+    },
+    {
+      "name": "unrequested_unknown_and_context",
+      "steps": [
+        "deliver data_0 to UNKNOWN; discard",
+        "deliver manifest; do not accept; deliver data_0; discard",
+        "accept manifest; request index 0; deliver data_1; discard",
+        "deliver data_0 in wrong context; discard",
+        "deliver data_0 in correct context",
+        "request remaining indexes and complete"
+      ],
+      "expected": [
+        "no state from unknown DATA",
+        "V={0} before remaining requests",
+        "exact bytes after completion"
+      ]
+    },
+    {
+      "name": "restart_lost_request_and_write",
+      "steps": [
+        "accept manifest; durably authorize all; drop request_all",
+        "restart receiver; retry request_all; deliver to sender",
+        "deliver data_0; crash receiver after durable bytes before V commit",
+        "restart receiver; retry missing; deliver all requested chunks; verify",
+        "complete handshake"
+      ],
+      "expected": [
+        "uncommitted bit not treated as received",
+        "exact bytes",
+        "no false progress"
+      ]
+    },
+    {
+      "name": "empty",
+      "steps": [
+        "create empty; deliver empty_manifest; explicitly accept",
+        "verify; deliver empty_complete; deliver empty_complete_ack"
+      ],
+      "expected": [
+        "no REQUEST_DATA or DATA",
+        "verified empty object"
+      ]
+    },
+    {
+      "name": "expiry_and_late_frames",
+      "steps": [
+        "accept sample; request all; expire receiver before complete",
+        "deliver data_0; deliver identical manifest; ignore",
+        "expire sender; deliver complete; ignore",
+        "retain tombstones; purge only by application action"
+      ],
+      "expected": [
+        "no success",
+        "no resurrection while retained"
+      ]
+    },
+    {
+      "name": "confirmation_expiry",
+      "steps": [
+        "complete sample reconstruction; deliver complete; drop ACK",
+        "expire receiver confirmation wait; query output",
+        "deliver matching late ACK if implementation supports late confirmation"
+      ],
+      "expected": [
+        "verified bytes remain available unless app released them",
+        "VERIFIED_UNCONFIRMED_EXPIRED or CONFIRMED if late ACK supported",
+        "sender success unchanged"
+      ]
+    }
+  ]
+}

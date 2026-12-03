@@ -1,0 +1,41 @@
+{
+  "algorithm": "CRC-32C and SHA-256",
+  "vectors": [
+    {
+      "input_hex": "",
+      "crc32c": "00000000",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "input_hex": "616263",
+      "crc32c": "364b3fb7",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "input_hex": "313233343536373839",
+      "crc32c": "e3069283",
+      "sha256": "15e2b0d3c33891ebb0f1ef609ec419420c20e320ce94c65fbc8c3312448eb225"
+    },
+    {
+      "input_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "crc32c": "46dd794e",
+      "sha256": "630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd"
+    },
+    {
+      "input_hex": "616263646566676869",
+      "crc32c": "2ddc99fc",
+      "sha256": "19cc02f26df43cc571bc9ed7b0c4d29224a3ec229529221725ef76d021c8326f"
+    },
+    {
+      "input_hex": "6062636465ca087951",
+      "crc32c": "2ddc99fc",
+      "sha256": "3e906fdba879740e9115d9dd524d25ca4c72389cea1c6f6def2dbd0bd6e827ea"
+    }
+  ],
+  "collision": {
+    "original_hex": "616263646566676869",
+    "modified_hex": "6062636465ca087951",
+    "crc32c": "2ddc99fc",
+    "sha256_equal": false
+  }
+}

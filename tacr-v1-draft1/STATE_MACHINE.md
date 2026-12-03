@@ -1,0 +1,71 @@
+# Transfer state and lifecycle (normative)
+
+S = sender, R = receiver. All actions are scoped to a context and transfer ID. Each transition is serialized; asynchronous job results must be discarded if their originating state was superseded by abandonment or failure. Persist required state before exposing its consequence. Output means scheduling a frame for app pull, not guaranteed delivery. The app controls when and how fast it pulls and sends. Transport changes do not change state.
+
+## 1. Sender states
+
+* PREPARING: local operation, no offer before source and manifest durable. Compute object SHA and per-chunk CRC in a bounded sequential pass. Source must be immutable and available. On error fail locally.
+* OFFERED: retained source and manifest; can respond to requests, no DATA until requested. Initial action schedules MANIFEST; retry can schedule same MANIFEST. First valid REQUEST_DATA authorizes the indicated chunks; no separate acceptance message. Keep OFFERED for both before/after first request (no separate transmitting state necessary).
+* SENT_COMPLETE: durably received matching COMPLETE; source no longer required; compact record retained. Never send further DATA. Queue COMPLETE_ACK.
+* ABANDONED / FAILED: local terminal, no further frames, retain ID tombstone until purge. No remote cancellation semantics.
+
+In OFFERED:
+
+| Input/action | Result |
+|---|---|
+| Create completes | Schedule immutable MANIFEST. |
+| REQUEST_MANIFEST | Schedule same MANIFEST. |
+| REQUEST_DATA valid | OR requested bits into bounded pending bitmap. Zero bits never cancel prior requests. |
+| Pull pending DATA | Select one pending index (ascending is recommended); read exact bytes, check CRC against immutable manifest, encode; clear pending bit when handed off. If read/check fails, fail locally. |
+| REQUEST_RECOVERY | Schedule generation or cached full SHA-256 list, immutable once generated. Coalesce duplicate generation requests; while generating do not emit incomplete list. |
+| COMPLETE with matching digest | Commit SENT_COMPLETE record; discard pending output/jobs, then schedule ACK and permit source release. No requirement to remember every historic request; receiver's completion assertion is authoritative only under external trust model. |
+| Retry | Schedule MANIFEST; never schedule unsolicited DATA. |
+| Timeout/cancel/fatal IO | Local terminal abandonment/failure; discard pending jobs. |
+
+On matching COMPLETE in SENT_COMPLETE, schedule ACK again (no source needed). Ignore other inputs, including conflicting MANIFEST and stale requests. ACK may be reissued in response to duplicate COMPLETE; sender retry need not emit ACK spontaneously. ACK scheduling is bounded/coalesced. Source release is permitted only after durable SENT_COMPLETE or explicit abandonment (not due to successful handoff of DATA). Local failure/cancellation must not be reported as sender success.
+
+## 2. Receiver states
+
+* UNKNOWN: no retained record; not a persistent state. A valid MANIFEST is an offer event, not an auto-accepted transfer.
+* RECEIVING: durable immutable manifest/destination, received bitmap V and ever-requested-for-current-validity bitmap A, both initially zero. Normal CRC checks.
+* VERIFY_NORMAL: logical job when all V bits are set (also true for N=0); no writes. It may be represented by a derived state; restart repeats job.
+* WAIT_RECOVERY: initial final SHA mismatch durably recorded; preserve bytes and V; request recovery manifest.
+* SCAN_RECOVERY: recovery SHA list committed; compare stored chunks; no writes during scan. A restart may restart scan from the beginning.
+* REPAIR: all known mismatches cleared from V and A atomically at scan end; retained recovery list governs incoming replacement chunks. No second recovery phase.
+* VERIFY_REPAIR: all bits valid; no writes; final SHA pass.
+* VERIFIED: sealed durable object, complete but ACK not yet recorded; repeat COMPLETE.
+* CONFIRMED: ACK recorded, object remains verified; no further automatic wire messages except duplicate MANIFEST handling below.
+* VERIFIED_UNCONFIRMED_EXPIRED: verified, but confirmation wait abandoned; local terminal, no active retry; may still accept a matching late ACK while record retained. Not a failure of content reconstruction.
+* ABANDONED / FAILED: local terminal with reason, no completion assertion. Retain tombstone.
+
+### 2.1 Admission and request gating
+
+UNKNOWN + valid MANIFEST => bounded offer notification containing metadata or a bounded reference. App explicitly accepts (may implement an auto-admission policy) or rejects. Acceptance MUST revalidate offered bytes and reserve resources, then commit RECEIVING with destination of logical length L and zero V/A. Rejected offers do not start a transfer; app may retain a tombstone if it wants to suppress repeated offers. Do not allocate destination or durable accepted transfer merely on receipt. UNKNOWN + any other message => discard, no response, no state creation. If app knows expected transfer ID separately, it MAY explicitly schedule REQUEST_MANIFEST in that context without accepted state; no automatic response to unknown DATA. Bound outstanding solicitations. Sender retry recovers a completely lost first offer.
+
+In RECEIVING or REPAIR, the application supplies a nonempty subset of currently missing indexes to request (or a count/selection policy with equivalent semantics). Engine forms bitmap, durably sets corresponding A bits before handing out REQUEST_DATA. It may defer/coalesce request scheduling, but MUST NOT add unselected indexes. Repeated selections are legal. A=authorization, V=durably validated. Missing is `~V` restricted to valid N bits. A does not impose strict in-flight transport credit; delayed/duplicated responses may arrive later. If app requires one-at-a-time progression, select one missing index and wait for valid receipt before requesting next. Retry requests may include a subset of previously requested missing indexes, or an application may select new ones. No automatic all-missing request unless app explicitly chose that policy. Any requested-but-unhanded request may be lost on restart; durable A authorizes possibly delivered frames, and retry safely resends. Do not clear A on ordinary receipt (needed only for gating); clear invalidated bits at repair transition. No request for already-valid chunks is generated by receiver. REQUEST_DATA itself confirms admission for nonempty transfers.
+
+### 2.2 DATA and normal verification
+
+In RECEIVING or REPAIR only, reject invalid index/length/CRC or unrequested index; do not buffer or respond automatically. If V already set, ignore duplicate (never overwrite); frame and shape validation still applies. For missing authorized index in RECEIVING, validate CRC against manifest. In REPAIR, compute both SHA and CRC (even if CRC differs) to distinguish an invalid replacement from a SHA-matching CRC inconsistency as specified in §2.3. Invalid chunk leaves V unset. Commit bytes then V as specified in storage. If all V set, enter corresponding VERIFY job; verify automatically when app schedules work, independent of explicit EOF. Empty accepted object goes directly to VERIFY_NORMAL, no bitmap request. During verification and scan, drop DATA (all bytes needed for the job already stored). Application may defer further processing to bounded jobs.
+
+Whole hash matches => durable VERIFIED, expose sealed bytes and schedule COMPLETE. Whole hash mismatches in VERIFY_NORMAL => durable WAIT_RECOVERY, schedule REQUEST_RECOVERY; never expose bytes as complete. On storage read failure report local error (retryable IO may pause job; fatal IO fails). Whole hash mismatches in VERIFY_REPAIR => terminal FAILED(INTEGRITY_INCONSISTENCY), no further recovery. Digest computed over exact L bytes in order.
+
+### 2.3 Recovery
+
+WAIT_RECOVERY issues REQUEST_RECOVERY, retries same request on app action. Accept a valid RECOVERY_MANIFEST only after a request was durably authorized (persist a recovery-request flag before handoff). Commit full list and SCAN_RECOVERY before processing. Sender need not retain recovery list before requested; regeneration must be deterministic. Scan each stored chunk, compute SHA and CRC: if SHA matches but CRC differs from ordinary manifest, terminal inconsistency; if SHA differs, mark it for invalidation irrespective of CRC. If no mismatches and normal whole hash failed, perform the single VERIFY_REPAIR pass (allows transient storage-read discrepancy); if it fails, fail. Atomically commit REPAIR with mismatched V/A bits cleared, matching bits retained, and list retained. Request mismatches via same REQUEST_DATA process, not a new transfer. Replacements must pass both checks. A chunk with matching SHA but different manifest CRC is terminal inconsistency; nonmatching SHA is rejected for retry. Repeated identical RECOVERY_MANIFEST in SCAN_RECOVERY/REPAIR/VERIFY_REPAIR ignored; structurally valid different list in these phases fails with conflict. Before WAIT_RECOVERY or after verified/terminal state, ignore recovery messages. Restore must not restart ordinary verification from an already committed repair phase. No indefinite escalation, but ordinary retry of bad replacements allowed within deadline.
+
+### 2.4 Repeated manifests and completion
+
+In active accepted RECEIVING/VERIFY_NORMAL/WAIT_RECOVERY/SCAN_RECOVERY/REPAIR/VERIFY_REPAIR, compare validated MANIFEST payload exactly to retained bytes/fields. Identical: do not reset anything; app may schedule current retry (no unsolicited DATA). Different: terminal FAILED(MANIFEST_CONFLICT); preserve original metadata, do not overwrite. In VERIFIED or CONFIRMED, identical MANIFEST may schedule COMPLETE again (CONFIRMED remains confirmed); conflicting manifests ignored, verified state never downgraded. For VERIFIED_UNCONFIRMED_EXPIRED or other terminal tombstones ignore MANIFEST. Matching COMPLETE_ACK in VERIFIED => persist CONFIRMED; in VERIFIED_UNCONFIRMED_EXPIRED => MAY record CONFIRMED while record retained; in CONFIRMED duplicate ignored. Wrong digest, early ACK, wrong type/direction ignored. Verified receiver retries COMPLETE until confirmed or confirmation wait expires. Do not rehash sealed output solely because of duplicate MANIFEST or lost ACK. App may release output after verified success; retain compact record for confirmation even if destination no longer present. No repeated output delivery side effect is required; status is queryable.
+
+## 3. Outgoing scheduling, retry and time
+
+Engine MUST expose a way to pull pending frames one at a time or bounded batches, and a way to trigger retry explicitly. It MUST NOT assume handing a frame to caller means transport delivery. Pending work can be volatile and regenerated from durable state; sender DATA pending bits may be lost on restart because receiver can request again. Frame handoff drops the pending intent (no transport callback required); later retry regenerates. If application knows handoff failed, it may trigger retry or redeliver same frame. Responses to a valid request are scheduled for eventual pull, subject to resources; application MUST fairly schedule pending work and both directions for liveness. Do not enqueue unlimited duplicates. A control-message flag per type and per-transfer pending bitmap suffice. Prioritize terminal completion over stale data. Multiple requests may arrive before pull; OR semantics do not promise one response per duplicate request.
+
+Application owns retry interval, backoff, deadlines, scheduling and time source. V1 MUST expose local `retry`, `expire/abandon`, `purge` equivalents; no autonomous timers, no timestamps on wire. App MUST configure finite active-transfer lifetime and completion-confirmation wait (may extend explicitly when appropriate), and finite retention for tombstones, consistent with expected delayed delivery. Persist deadlines in application or adapter, or reapply explicitly on restore using app clock; no assumption of synchronized clocks. Suggested policy: separate inactivity retry (repeat at app-selected interval) from an absolute active deadline; duplicate/invalid messages MUST NOT automatically extend deadline. A verified receiver may stop confirmation retry after deadline without losing verified status. `expire` on active transfer yields ABANDONED(TIMEOUT); on VERIFIED yields VERIFIED_UNCONFIRMED_EXPIRED; on SENT_COMPLETE/CONFIRMED leaves success unchanged. Cancel acts similarly but records cancellation reason. Purge is explicit and removes recognition of delayed messages; unknown old MANIFEST after purge is subject to fresh admission, not automatically accepted. Application must retain tombstones or its own replay/admission history as long as delayed-message recognition is required. IDs must never intentionally be reused.
+
+Retry matrix: sender OFFERED reoffers MANIFEST; receiver RECEIVING/REPAIR reschedules app-selected missing subset (default prior requested missing only; no request if none selected); WAIT_RECOVERY resends REQUEST_RECOVERY; VERIFY/SCAN resumes local work if needed; VERIFIED resends COMPLETE; others no required retry output. Unknown expected ID may be explicitly solicited by app. No retry limit on packet loss other than configured deadline/abandonment. Recovery phase count is exactly at most one, separate from transport retries.
+
+## 4. Failure and ambiguity rules
+
+Malformed, unauthorized, wrong-role, unexpected state, wrong digest, or unknown non-offer input causes no mutation or reply, except bounded diagnostics. Conflicting validated manifests are handled above. Resource rejection at admission is local, not wire error. Fatal source/destination failure, corruption inconsistency, conflict, cancel, and timeout have explicit local statuses; no wire failure message. Application may signal failure through its own channel. If receiver expires before sending COMPLETE, sender may eventually time out; if sender expires first, receiver cannot guarantee completion confirmation. Never equate local failure with proof of peer failure. A verified/completed record cannot be reverted by late frames. After purge, old traffic has no guaranteed recognition. The protocol provides bounded reliable recovery under cooperative eventual delivery, not a distributed consensus or exactly-once delivery primitive.

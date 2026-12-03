@@ -1,0 +1,202 @@
+{
+  "vectors": [
+    {
+      "name": "short",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f00000048000000",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "truncated",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004800000000000000150000000900000003000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000032ddc99fcc15a8da169739004f0ab7e",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "extra",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004800000000000000150000000900000003000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000032ddc99fcc15a8da169739004f0ab7eed00",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "bad_crc",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004800000000000000150000000900000003000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000032ddc99fcc15a8da169739004f0ab7eec",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "magic",
+      "frame_hex": "4241442101020000000102030405060708090a0b0c0d0e0f0000000037b8084b",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "version",
+      "frame_hex": "5441435202020000000102030405060708090a0b0c0d0e0f00000000190ff05f",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "type",
+      "frame_hex": "5441435201630000000102030405060708090a0b0c0d0e0f000000003991cc07",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "reserved",
+      "frame_hex": "5441435201020001000102030405060708090a0b0c0d0e0f00000000df39bcd1",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "false_length",
+      "frame_hex": "5441435201020000000102030405060708090a0b0c0d0e0fffffffff65ab7504",
+      "reject_stage": "envelope",
+      "context": "none"
+    },
+    {
+      "name": "zero_C",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004800000000000000150000000000000003000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000032ddc99fcc15a8da16973900462d5d0e7",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "wrong_N",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004800000000000000150000000900000004000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000032ddc99fcc15a8da1697390049a997a29",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "wrong_start",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004800000000000000150000000900000003000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000001000000032ddc99fcc15a8da169739004af4fa2b2",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "wrong_count",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004800000000000000150000000900000003000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000022ddc99fcc15a8da169739004c0794688",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "oversize_object",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f00000048ffffffffffffffff0000000900000003000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000032ddc99fcc15a8da1697390047aff1a8b",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "B_too_small_for_recovery",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f00000048000000000000001500000009000000030000008725f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000032ddc99fcc15a8da169739004d1a48830",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "missing_crc",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004000000000000000150000000900000003000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000032ddc99fc62e3e6c8",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "chunk_exceeds_B",
+      "frame_hex": "5441435201010000000102030405060708090a0b0c0d0e0f0000004000000000000000150000007d00000001000000a025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49a00000000000000013c5a8d02a4dba097",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "wrong_empty_digest",
+      "frame_hex": "5441435201010000101112131415161718191a1b1c1d1e1f0000003c000000000000000000000001000000000000005c0000000000000000000000000000000000000000000000000000000000000000000000000000000034b20200",
+      "reject_stage": "manifest",
+      "context": "none"
+    },
+    {
+      "name": "manifest_request_payload",
+      "frame_hex": "5441435201020000000102030405060708090a0b0c0d0e0f00000001003cad7e86",
+      "reject_stage": "payload",
+      "context": "sender_offered"
+    },
+    {
+      "name": "bad_bitmap_zero",
+      "frame_hex": "5441435201040000000102030405060708090a0b0c0d0e0f0000000100af396ab1",
+      "reject_stage": "context",
+      "context": "sender_offered"
+    },
+    {
+      "name": "bad_bitmap_unused_bits",
+      "frame_hex": "5441435201040000000102030405060708090a0b0c0d0e0f00000001802dcf51c9",
+      "reject_stage": "context",
+      "context": "sender_offered"
+    },
+    {
+      "name": "bad_bitmap_length",
+      "frame_hex": "5441435201040000000102030405060708090a0b0c0d0e0f00000002070082ef92c7",
+      "reject_stage": "context",
+      "context": "sender_offered"
+    },
+    {
+      "name": "bad_index",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f0000000700000003616263a49c9d3d",
+      "reject_stage": "context",
+      "context": "receiver_requested_all"
+    },
+    {
+      "name": "bad_tail",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f00000009000000026162636465df75fc95",
+      "reject_stage": "context",
+      "context": "receiver_requested_all"
+    },
+    {
+      "name": "bad_chunk_crc",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f0000000d00000000313233343536373839a7def271",
+      "reject_stage": "context",
+      "context": "receiver_requested_all"
+    },
+    {
+      "name": "unknown_data",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f0000000d000000006162636465666768696904f90e",
+      "reject_stage": "context",
+      "context": "unknown"
+    },
+    {
+      "name": "unrequested_data",
+      "frame_hex": "5441435201030000000102030405060708090a0b0c0d0e0f0000000d000000016a6b6c6d6e6f7071724ed496f6",
+      "reject_stage": "context",
+      "context": "receiver_requested_0"
+    },
+    {
+      "name": "recovery_request_payload",
+      "frame_hex": "5441435201050000000102030405060708090a0b0c0d0e0f0000000101e71d2b3c",
+      "reject_stage": "payload",
+      "context": "sender_offered"
+    },
+    {
+      "name": "bad_recovery_count",
+      "frame_hex": "5441435201060000000102030405060708090a0b0c0d0e0f00000068000000000000000219cc02f26df43cc571bc9ed7b0c4d29224a3ec229529221725ef76d021c8326fd2e047baf8cdb056976719af3e10d88db00adc5e5477253112226eac1b8f7ea20f336a037e1f61303d8f5a6f471140f38d995574e21f30e2cf38f4409e42a9040a7bb051",
+      "reject_stage": "context",
+      "context": "receiver_wait_recovery_requested"
+    },
+    {
+      "name": "recovery_before_request",
+      "frame_hex": "5441435201060000000102030405060708090a0b0c0d0e0f00000068000000000000000319cc02f26df43cc571bc9ed7b0c4d29224a3ec229529221725ef76d021c8326fd2e047baf8cdb056976719af3e10d88db00adc5e5477253112226eac1b8f7ea20f336a037e1f61303d8f5a6f471140f38d995574e21f30e2cf38f4409e42a904bfb3d897",
+      "reject_stage": "context",
+      "context": "receiver_receiving"
+    },
+    {
+      "name": "wrong_complete_digest",
+      "frame_hex": "5441435201070000000102030405060708090a0b0c0d0e0f000000200000000000000000000000000000000000000000000000000000000000000000849f482b",
+      "reject_stage": "context",
+      "context": "sender_offered"
+    },
+    {
+      "name": "early_ack",
+      "frame_hex": "5441435201080000000102030405060708090a0b0c0d0e0f0000002025f62a5a3d414ec6e20907df7f367f2b72625aade552db64c07933f6044fc49aafc5b957",
+      "reject_stage": "context",
+      "context": "receiver_receiving"
+    },
+    {
+      "name": "wrong_ack_digest",
+      "frame_hex": "5441435201080000000102030405060708090a0b0c0d0e0f0000002000000000000000000000000000000000000000000000000000000000000000004068061b",
+      "reject_stage": "context",
+      "context": "receiver_verified"
+    }
+  ]
+}
