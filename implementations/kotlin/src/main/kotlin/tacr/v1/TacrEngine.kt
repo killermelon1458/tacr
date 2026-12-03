@@ -167,9 +167,10 @@ public class TacrEngine private constructor(
     @Throws(IOException::class)
     public fun close(): Unit = synchronized(lock) {
         if (closed) return
-        val uncertain = transfers.values.any { it.needsRevalidation }
+        var uncertain = transfers.values.any { it.needsRevalidation }
         for (t in transfers.values) {
-            t.dest?.let { runCatching { it.sync() } }
+            // A failed final barrier leaves stored bytes uncertain: keep the session unclean.
+            t.dest?.let { if (runCatching { it.sync() }.isFailure) uncertain = true }
             closeHandles(t)
         }
         closed = true

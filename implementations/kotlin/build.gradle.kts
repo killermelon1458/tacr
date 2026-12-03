@@ -54,3 +54,14 @@ tasks.test {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+// Benchmarks (not run by `test`): ./gradlew bench -PbenchArgs="<scratch dir> 100,1024" -PbenchHeap=64m
+tasks.register<JavaExec>("bench") {
+    group = "verification"
+    description = "Runs primitive and file-backed transfer benchmarks"
+    dependsOn("testClasses")
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("tacr.bench.Bench")
+    maxHeapSize = (project.findProperty("benchHeap") as String?) ?: "64m"
+    args = ((project.findProperty("benchArgs") as String?) ?: "build/bench 100").split(" ")
+}
