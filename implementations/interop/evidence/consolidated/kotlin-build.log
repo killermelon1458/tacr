@@ -1,0 +1,47 @@
+> Task :clean UP-TO-DATE
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :processResources NO-SOURCE
+> Task :processInteropResources NO-SOURCE
+> Task :sourcesJar
+> Task :processTestResources NO-SOURCE
+> Task :generatePomFileForLibraryPublication
+> Task :compileKotlin
+> Task :compileJava NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :jar
+> Task :generateMetadataFileForLibraryPublication
+> Task :publishLibraryPublicationToLocalBuildRepository
+> Task :publish
+> Task :compileInteropKotlin
+> Task :compileInteropJava NO-SOURCE
+> Task :interopClasses UP-TO-DATE
+> Task :interopJar
+> Task :compileTestKotlin
+> Task :compileTestJava NO-SOURCE
+> Task :testClasses UP-TO-DATE
+
+> Task :test
+
+PersistenceTest > crashAtEveryBoundaryNormal() STANDARD_OUT
+    crash enumeration collision=false torn=false: sender hooks=10 receiver hooks=53 runs=116 crashed=116
+
+PersistenceTest > crashAtEveryBoundaryWithRecovery() STANDARD_OUT
+    crash enumeration collision=true torn=false: sender hooks=10 receiver hooks=66 runs=142 crashed=142
+
+PersistenceTest > crashAtEveryBoundaryTornWrites() STANDARD_OUT
+    crash enumeration collision=true torn=true: sender hooks=10 receiver hooks=66 runs=142 crashed=142
+
+ProcessKillTest > sigkillAtRandomTimes() STANDARD_OUT
+    SIGKILL runs: 8 transfers, 8 kills
+
+ProcessKillTest > haltAtDurableBoundaries() STANDARD_OUT
+    process halt boundaries: sender hooks=10 receiver hooks=185 points=50 halted=50
+
+PropertyTest > thousandRandomizedRuns() STANDARD_OUT
+    property runs: 1000, crashes=783, collision runs=196, failures=0
+
+BUILD SUCCESSFUL in 1m
+11 actionable tasks: 10 executed, 1 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.0/userguide/configuration_cache_enabling.html
+rc=0
+TOTAL {'tests': 152, 'failures': 0, 'errors': 0, 'skipped': 0}
