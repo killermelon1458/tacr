@@ -1,0 +1,6 @@
+positives rebuilt: 30; negatives: 48; layouts 11, capacities 18, admissions 16
+multi-fault negatives (my decoder): ["over_retained_budget_data: ['data_length', 'transfer_budget']", "ordinary_budget_one_short: ['declared_budget', 'ordinary_budget']"]
+note: collision_data_0: trailer identical to uncorrupted frame (pure transit collision)
+note: two_chunk_collision_0: trailer identical to uncorrupted frame (pure transit collision)
+note: two_chunk_collision_1: trailer identical to uncorrupted frame (pure transit collision)
+all independent fixture checks passed

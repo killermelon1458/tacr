@@ -1,0 +1,8 @@
+X1a: PASS — COMPLETE for A with CRC-preserving ID corruption: Draft1 accepted by B=True; D2 tag accepted=False
+X1b: PASS — COMPLETE_ACK for A with CRC-preserving ID corruption: Draft1 accepted by B=True; D2 tag accepted=False
+X2: PASS — recovery digest[2] CRC-preserving corruption: Draft1 envelope+shape accept=True (pins impossible repair of clean index 2); D2 rejected by tag=True
+X3: PASS — MANIFEST CRC-list corruption: Draft1 decodes structurally valid manifest whose CRC entry never matches the true chunk (RECEIVING stall, recovery unreachable)=True; D2 tag rejects=True
+X4: PASS — corrupted duplicate MANIFEST at active receiver: Draft1 classifies as valid conflict (terminal FAILED)=True; D2 rejects as invalid=True
+X5: PASS — type-swap COMPLETE->ACK rejected=True; manifest moved to other ID with recomputed CRC rejected=True
+X6: PASS — 112-byte MANIFEST L=2^62 C=1 P=80 (N=2^62, 4N and 32N wrap to 0): naive-wrapping validator accepts=True; overflow-free order rejects with "N mismatch"
+X7: PASS — frame-CRC preserved iff chunk-CRC preserved for chunk-confined errors: 2000/2000

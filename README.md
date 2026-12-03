@@ -4,8 +4,8 @@ Transport-Agnostic Chunking and Reconstruction defines a receiver-driven protoco
 for reconstructing binary objects over application-provided communication.
 
 - [Current specification package](spec/v1/README.md)
-- [Draft 1 independent audit evidence and provenance](audits/README.md)
+- [Independent audit and review evidence](audits/README.md)
 - [Design decisions](decisions/)
-- [Implementation workspace](implementations/README.md)
+- [Implementation baseline and preparation](implementations/README.md)
 
 Draft 1 is preserved at commit `798a369fd203060de32c22303a936020a930b6ca`.

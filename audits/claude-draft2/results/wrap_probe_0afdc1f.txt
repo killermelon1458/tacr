@@ -1,0 +1,7 @@
+L=2^62 C=1 P=80 (N wraps 4N,32N to 0)      naive=1 checked=0 spec_0afdc1f_reason=3
+L=2^59 C=1 (32N wraps, 4N does not)        naive=0 checked=0 spec_0afdc1f_reason=1
+valid 3-chunk                              naive=1 checked=1 spec_0afdc1f_reason=0
+valid empty at B=112                       naive=1 checked=1 spec_0afdc1f_reason=0
+fixture sha_length_boundary L=2^61         naive=0 checked=0 spec_0afdc1f_reason=3
+manifest fixture (valid)                   naive=1 checked=1 spec_0afdc1f_reason=0
+wire-ceiling layout (valid)                naive=1 checked=1 spec_0afdc1f_reason=0

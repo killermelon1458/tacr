@@ -1,0 +1,4 @@
+L=2^62 C=1 P=80 (N wraps 4N,32N to 0)      naive=1 checked=0
+L=2^59 C=1 (32N wraps, 4N does not)        naive=0 checked=0
+valid 3-chunk                              naive=1 checked=1
+valid empty at B=112                       naive=1 checked=1

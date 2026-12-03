@@ -1,4 +1,8 @@
-# Draft 1 audit evidence
+# Independent audit and review evidence
+
+- [Claude’s Draft 2 reviews and provenance](claude-draft2/README.md)
+
+## Draft 1 audits
 
 The directories mirror the committed `audit/` trees, including reports, fixtures,
 tools and recorded results. The original extracted Draft 1 packages in both

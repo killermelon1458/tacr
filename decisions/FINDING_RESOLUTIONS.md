@@ -61,13 +61,13 @@ candidate checks from outstanding implementation qualification.
 
 ## Claude Draft 2 review D2-REVIEW-01
 
-Claude reviewed `5a9c75eee00c444e9353be23acff4f86a0f839e6`. The
-review response is retained in the shared coordination directory as
-`REVIEW_RESPONSE.md`. Findings, independent tools and their evidence are
-versioned in the reviewer workspace at
-`c7581c5831f30ac7d64a5a332646691b7cd56e84`, under `reviews/`,
-`tools/`, `results/` and `fixtures/`. Original severities and stated
-confidence follow below. Dispositions are pending focused re-review.
+Claude reviewed `5a9c75eee00c444e9353be23acff4f86a0f839e6` in
+[D2-REVIEW-01](../audits/claude-draft2/reviews/D2-REVIEW-01_5a9c75e.md).
+In [D2-REVIEW-02](../audits/claude-draft2/reviews/D2-REVIEW-02_0afdc1f.md),
+Claude verified every disposition below against
+`0afdc1ff9bf2928e71a0708ace9517a31080f35f` and accepted all ten.
+Each entry is closed. All identified implementation-blocking specification
+defects are resolved.
 
 | Finding and original classification | Assessment and evidence | Disposition and affected requirements | Regression |
 | --- | --- | --- | --- |
@@ -81,3 +81,16 @@ confidence follow below. Dispositions are pending focused re-review.
 | D2R-08 · Informational | Clearing mismatched bits first is conservative. A restored read-only SCAN_RECOVERY can skip cleared bits and finish. The reverse can retain CRC-only bits under repair. Claude's negative control observed 64 failed repairs. | **Accepted as an optional implementation method.** Storage §3 permits ordered clears before repair commit alongside atomic publication. Lifecycle §3 delegates to that ordering and keeps one recovery phase. | Cut between clear batches and before phase publication, verify the resumed scan and repair holes. |
 | D2R-09 · Informational | Strict control priority can starve DATA. The budget negatives include multiple potential failures. Claude's directed evidence includes transfer-ID corruption with valid frame CRC. | **Accepted with alternative regression coverage for transit-only ID corruption.** Lifecycle §1 and Qualification §§3–4 name control type fairness and its service bound. Added scheduler and capacity traces, bounded-count checks and first-check labels. Retained the candidate's exact wrong-ID valid-envelope negatives for both assertions and recorded Claude's transit-only evidence against the reviewed wire encoding. | Continuous MANIFEST/recovery re-raise and pending DATA, declared vs actual cap, overflow and rejection-stage fixtures, existing wrong-ID completion and acknowledgment negatives. |
 | D2R-10 · Low · Confirmed | The prior text made replies to an identical offer in retained terminal states both required and optional. | **Accepted.** Lifecycle §3 requires coalesced COMPLETE in VERIFIED and VERIFIED_UNCONFIRMED_EXPIRED and permits it in CONFIRMED. Timer-driven retry stops in either terminal state. | Expire, deliver an identical offer, confirm late, then verify historical success and optional replies after confirmation. |
+
+## Claude Draft 2 review D2-REVIEW-02
+
+The four observations below are open and nonblocking. Proposed directions
+are candidates for [central specification change control](../implementations/README.md#specification-change-control).
+The reviewed specification and fixtures remain the approved baseline.
+
+| Finding and severity | Affected requirement and observation | Proposed direction and evidence |
+| --- | --- | --- |
+| D2R-11 · Low | Storage §4 and Wire §4. Input disposition while a persistent transfer is unavailable for restart revalidation is unspecified. | Consider discarding frames without advancing state or replying. Qualify that retransmission recovers frames arriving during restore. |
+| D2R-12 · Informational | Storage §§1, 4. Adapters that cannot distinguish process termination from possible storage damage may require O(L) readback on each restart. | Preserve the durability and correctness rules. Measure readback cost and consider faster restore only where the adapter can establish that relevant bytes remain trustworthy under its documented failure model. |
+| D2R-13 · Informational | Core §3. The relation between random 128-bit IDs and sender-wide collision prevention needs clarification. | Distinguish probabilistic uniqueness, allocation collision detection against retained IDs and the scope of non-reuse. Assess an implementable policy across contexts, restart and purge. |
+| D2R-14 · Informational | Lifecycle §2 and Capacity receiver limits. Local reporting order is unspecified when a different pending MANIFEST also fails the applicable budget limit. | Clarify deterministic local validation and reporting order. Preserve wire behavior. Add a directed qualification case if a rule is approved. |

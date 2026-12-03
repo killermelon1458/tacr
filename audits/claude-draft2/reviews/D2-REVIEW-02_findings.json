@@ -1,0 +1,49 @@
+{
+ "request": "D2-REVIEW-02",
+ "revision": "0afdc1ff9bf2928e71a0708ace9517a31080f35f",
+ "prior_revision": "5a9c75eee00c444e9353be23acff4f86a0f839e6",
+ "readiness": "Ready for independent implementation",
+ "freeze_ready": false,
+ "prior_findings_resolved": [
+  "D2R-01",
+  "D2R-02",
+  "D2R-03",
+  "D2R-04",
+  "D2R-05",
+  "D2R-06",
+  "D2R-07",
+  "D2R-08",
+  "D2R-09",
+  "D2R-10"
+ ],
+ "findings": [
+  {
+   "id": "D2R-11",
+   "severity": "Low",
+   "blocks_implementation": false,
+   "section": "STORAGE_AND_PERSISTENCE \u00a74",
+   "summary": "Input handling for a record still in restore revalidation unspecified (drop vs buffer)"
+  },
+  {
+   "id": "D2R-12",
+   "severity": "Informational",
+   "blocks_implementation": false,
+   "section": "STORAGE_AND_PERSISTENCE \u00a71,\u00a74",
+   "summary": "Unclean-restart classification; O(L) readback per app kill without clean-shutdown/boot-epoch marker"
+  },
+  {
+   "id": "D2R-13",
+   "severity": "Informational",
+   "blocks_implementation": false,
+   "section": "SPECIFICATION \u00a73",
+   "summary": "Whether random 128-bit draw satisfies 'MUST prevent collisions' without lookup"
+  },
+  {
+   "id": "D2R-14",
+   "severity": "Informational",
+   "blocks_implementation": false,
+   "section": "STATE_MACHINE \u00a72",
+   "summary": "Pending-key different manifest failing declared-B cap: reported as local conflict or ignored"
+  }
+ ]
+}

@@ -1,0 +1,8 @@
+ordered invalidation (proposed)        runs=2000 safe=2000 complete=2000 recovery_used=873 max_list_passes_per_incarnation=1 empty_requests=0 not_complete={} stats={'repair_sha_reject': 244, 'unsolicited_accepted': 0, 'torn_neighbor': 0, 'revalidation_cleared': 0}
+ordered + nonconforming unsolicited DATA runs=2000 safe=2000 complete=2000 recovery_used=907 max_list_passes_per_incarnation=1 empty_requests=0 not_complete={} stats={'repair_sha_reject': 270, 'unsolicited_accepted': 1421, 'torn_neighbor': 0, 'revalidation_cleared': 0}
+NEGATIVE CONTROL: REPAIR before clearing V runs=2000 safe=2000 complete=1936 recovery_used=875 max_list_passes_per_incarnation=1 empty_requests=0 not_complete={'FAILED:repair verify': 64}
+torn neighbour writes, NO revalidation runs=2000 safe=2000 complete=1954 recovery_used=941 max_list_passes_per_incarnation=1 empty_requests=0 not_complete={'FAILED:repair verify': 46} stats={'repair_sha_reject': 281, 'unsolicited_accepted': 0, 'torn_neighbor': 243, 'revalidation_cleared': 0}
+torn neighbour writes, restore revalidation runs=2000 safe=2000 complete=2000 recovery_used=882 max_list_passes_per_incarnation=1 empty_requests=0 not_complete={} stats={'repair_sha_reject': 264, 'unsolicited_accepted': 0, 'torn_neighbor': 236, 'revalidation_cleared': 297}
+torn writes: always safe; revalidation restores completion: True | no-revalidation non-completions: 46
+proposed design: all safe, all complete, no empty requests, <=1 list pass/incarnation: True
+negative control exhibits non-completion: True

@@ -1,0 +1,18 @@
+ok   size functions equal real encoded lengths (manifest/recovery/complete)
+ok   Ncap closed form == brute force for B in [60,6000] (mismatches: [])
+ok   minimum B for empty transfer is 112
+ok   first B admitting one chunk is 116
+ok   REQUEST_DATA, COMPLETE/ACK and empty control frames fit whenever both manifests fit
+ok   ordinary manifest dominates exactly for N<=1; recovery dominates for N>=2
+ok   B=65536 C=65500: Ncap 2046, Lcap 134,013,000
+ok   wire ceiling Ncap = 134217725
+ok   wire ceiling Lcap = 576460734452465775
+ok   max Lcap < 2^61-1 and max N < 2^32-1 (both limits unreachable for valid layouts)
+ok   B=1MiB: Ncap=32766 Lcap=34356461640
+ok   largest recovery frame 4294967264 <= 2^32-1
+ok   tight-profile binary search == linear scan (L samples; mismatches [])
+ok   tight-profile feasibility monotone in C (sampled)
+ok   tight profile: empty needs C>=76 (B=112); one byte needs C>=80 (B=116)
+ok   baseline B=65536 admits N<=2046; recovery list storage <= 65,472 bytes
+ok   baseline: L=1MiB needs C>=513 at B=65536 (N=2045)
+0 failures
