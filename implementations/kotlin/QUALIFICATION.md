@@ -6,12 +6,12 @@
 | Specification | `0afdc1ff9bf2928e71a0708ace9517a31080f35f`. `git diff 0afdc1f HEAD -- spec` is empty. |
 | Fixtures | `spec/v1/test-vectors` at the same revision, consumed unmodified |
 | Baseline | `ddd4329` (`v1-draft2-implementation-baseline`) |
-| Author | Claude (independent implementation; the other implementation was not inspected) |
+| Author | Claude. M1–M5 were independent: the other implementation was not inspected. The owner lifted that restriction for M6. |
 | Platform tested | Linux 6.17.0-29-generic x86-64, AMD Ryzen 7 3800XT (8 cores / 16 threads), 31 GiB RAM, SATA SSD with ext4, OpenJDK 21.0.13.1 |
 | Date | 2026-12-03 |
-| Scope | M1–M5. **M6 (cross-language interoperability) has not been performed.** |
+| Scope | M1–M5 independent qualification (baseline `7e27563`, tag `kotlin-v1-m5-independent-baseline`); M6 cross-language results in the M6 section below. |
 
-The final commit is the one that adds this report. See WORK_LOG.md for the
+For M1–M5, the final commit is the one that added this report (`7e27563`). See WORK_LOG.md for the
 milestone commits.
 
 ## Result summary
@@ -282,3 +282,98 @@ The implementation is ready to enter M6, interoperability testing:
 M6 needs owner authorization and a frame-exchange harness between independent
 implementations. That harness would exchange real frames and must not share
 internal state.
+
+## M6: cross-language interoperability (in progress)
+
+These are actual results for Kotlin `32d9c04` against Python
+(`impl/python-v1` `969d43d`, run read-only from its worktree). Each
+endpoint runs as its own OS process with its native durable store: Kotlin
+uses `FileStateStore` and `DirectoryStorage`, Python uses SQLite. The
+endpoints exchange real wire frames through the test-only stdio driver
+contract (`DRIVER.md` v1); frames are relayed verbatim unless a fault is
+recorded. Expected output comes from each harness's own copy of the source:
+a byte comparison and an independent SHA-256.
+
+| Harness | Result |
+| --- | --- |
+| Codex shared harness (`--only directed`, `fixtures`, `invalid`, `random`), Kotlin jar `32d9c04` | All stages pass: <ul><li>directed exchanges in both directions, including simultaneous transfers, 1 and 2 MiB baseline transfers, and collision with restart</li><li>15 lifecycle fixtures with each engine as subject (30 cases)</li><li>invalid-message fixtures</li><li>100 seeded trials per direction</li></ul> |
+| Claude `interop/harness/xharness.py`, seeds 7200–7229 (jar `dc986be`) | 30/30 trials: 78 transfers, 140 kills, 16 armed cuts, 28 collisions (`docs/m6/xharness-7200.txt`) |
+| Same, seeds 7300–7319 (jar `c18d687`) | 20/20 trials: 39 transfers, 42 kills, 21 collisions (`docs/m6/xharness-7300.txt`) |
+| Same, strict collision accounting, seeds 7400–7439 (jar `c18d687`) | 40/40 trials: 96 transfers (44 Python→Kotlin, 52 Kotlin→Python), 70,963 frames, 161 kills (79 idle, 64 racing a command, 18 at armed durable cuts), 35 collisions (`docs/m6/xharness-7400.txt`) |
+
+**What xharness exercises:**
+- **Shapes:** concurrent transfers in both directions on two contexts, with
+  C anywhere from 1 to 65500, N up to 2000 and B = 65536.
+- **Faults throughout the run:** loss, duplication, reordering and bit flips.
+- **Genuine CRC-32C collisions** at random offsets inside a random chunk.
+  The frame CRC is verified unchanged, never recomputed.
+- **Kills:** SIGKILL while idle, SIGKILL racing an in-flight command, and
+  armed kills at the CHUNK_DURABLE and SCAN_CHECKPOINT boundaries.
+
+**How the 35 collisions in seeds 7400–7439 resolved:**
+- 17 were accepted by a live receiver with no later restart. All 17
+  required a sender SHA-256 recovery pass, and the harness asserts it.
+- 15 were followed by a restart.
+- 3 were dropped while the receiver was restoring (D2R-11).
+
+**The 7400–7439 campaign ran before `32d9c04`.** That commit changes only
+restore of malformed local metadata, which the shared harness then retested.
+
+### Kotlin defects found in M6, each fixed with a regression test
+
+| Commit | Defect | Found by |
+| --- | --- | --- |
+| `1124711` | `retry()` during restore revalidation was refused and lost. It is now applied after revalidation. | shared harness, collision-restart case |
+| `1124711` | `work()` ran several jobs in one call, so a restored SCAN_RECOVERY was not observable. It now stops after one job completes. | shared fixture `repair_checkpoint` |
+| `dc986be` | Restore read local metadata blobs and the session marker unbounded, so a 4 GiB sparse file aborted `open` with OOM. | Codex review M6-K-IMPL-01 |
+| `c18d687` | The `dc986be` bound followed `maxChunks`, so a lower limit quarantined a valid record. Such records now pause for RESOURCES (RESOURCE_LIMITS restore rule), also on `resume` and `updateLimits`. | Codex |
+| `5ea91cf` | Restore invalidation and its backward phase counted as progress (STATE_MACHINE §4), and the PhaseChanged event for it never fired. | Claude, during the Python review |
+| `32d9c04` | CRC-valid local metadata with impossible geometry overflowed a read bound and aborted `open`. Geometry is now validated first, and any per-record restore error quarantines only that record. | Codex |
+
+None of these changes affects wire bytes.
+
+### Matched desktop benchmark (shared harness `--only benchmark`)
+
+| Item | Value |
+| --- | --- |
+| Hardware | Ryzen 7 3800XT, SATA SSD with ext4 |
+| Kotlin runtime | OpenJDK 21.0.13, `-Xmx256m` |
+| Python runtime | CPython 3.12 |
+| Native durable modes | Kotlin: fsync, about 3 per chunk. SQLite: `synchronous=EXTRA`. |
+| Geometry | C = 65500, B = 65536 |
+| Measured | One run each, wall time and process-relay overhead included |
+
+| Direction | Size | Total (s) | Sender prepare (s) | Receiver DATA calls (s) | Peak RSS (KiB): Python / Kotlin |
+| --- | --- | --- | --- | --- | --- |
+| Python→Kotlin | 1 MiB | 0.70 | 0.17 | 0.17 | 23,440 / 69,276 |
+| Kotlin→Python | 1 MiB | 0.65 | 0.06 | 0.52 | 23,732 / 65,060 |
+| Python→Kotlin | 16 MiB | 9.10 | 2.25 | 2.31 | 23,456 / 124,236 |
+| Kotlin→Python | 16 MiB | 10.70 | 0.26 | 9.61 | 24,792 / 118,744 |
+
+How to read these numbers:
+- End-to-end throughput, about 1.5 MiB/s, is dominated by the harness:
+  one frame per control round-trip in Base64 over stdio. It is not engine
+  throughput. For engine-level file-backed throughput, see "Resource and
+  performance results" above.
+- JVM RSS includes the JVM itself.
+- No Android or lower-end device was measured.
+
+### Reviews and specification observations
+
+- **Shared harness review:** M6-REVIEW-H (7 findings).
+- **Python engine adversarial review:** M6-REVIEW-P. It found no safety
+  defect. The main finding, M6-P-01, is a silent request/drop livelock when
+  a receiver's cap is lowered below B (`interop/harness/probe_k01.py`).
+- **Evaluation of D2R-11 to D2R-14 and K-01 to K-03:** none is blocking,
+  and none shows a wire incompatibility. K-01 is recommended for a
+  normative fix.
+
+These are recorded in the coordination directory: `M6_CLAUDE_TO_CODEX.md`
+and `SPEC_ISSUES_KOTLIN.md` § M6 evaluation.
+
+### Still open for M6
+
+- Final pinned qualification rerun coordinated by Codex.
+- Codex's disposition of the reviews and of K-01.
+- Physical power-loss and Android evidence remain absent.
+- The specification is not frozen.
