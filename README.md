@@ -117,8 +117,30 @@ Draft 1 is preserved at commit `798a369fd203060de32c22303a936020a930b6ca`.
 - **Android is not verified** on any device or emulator; macOS and Windows are
   not tested (the Kotlin file store needs POSIX rename semantics).
 - No real application or network transport integration has been qualified yet.
-- Python throughput is about 1.6–1.8 MiB/s in the measured cross-language
-  benchmark; it is pure Python and not optimized.
+- Python throughput is about 2–4 MiB/s (pure-Python CRC-32C, not optimized);
+  see [Performance](#performance).
+
+## Performance
+
+[`benchmarks/REPORT.md`](benchmarks/REPORT.md) is the performance baseline for
+the published `v0.1.0-alpha.2` artifacts (wheel `tacr-0.1.0a2`, SHA-256
+`8dc81df5…`; jar `tacr-kotlin-0.1.0-alpha.2`, SHA-256 `88d6bc2d…`), measured
+on two x86-64 Linux machines in December 2026: chunk-size sweeps, memory and
+durable storage, all four language pairings, a physical 1 GbE LAN and
+Tailscale, and ARQS packet-size limits. Headline medians:
+
+| Configuration | Goodput |
+| --- | --- |
+| Kotlin↔Kotlin, memory, one host | 280–408 MiB/s |
+| Kotlin↔Kotlin, memory, 1 GbE LAN | 58.6–100 MiB/s (line-rate data phase plus whole-object SHA-256 on the receiver) |
+| Kotlin, durable SATA SSD, C = 64 KiB / 1 MiB | 8 / 60–70 MiB/s (bound by sync latency) |
+| Any pairing with Python | 2–4 MiB/s (CPU-bound in CRC-32C) |
+
+Figures are in [`benchmarks/report/figures/`](benchmarks/report/figures/), raw
+measurements in [`benchmarks/results/`](benchmarks/results/) and the tooling
+and reproduction steps in [`benchmarks/README.md`](benchmarks/README.md).
+These are measurements of particular builds on particular machines, not
+qualification evidence.
 
 ## How this project was developed
 

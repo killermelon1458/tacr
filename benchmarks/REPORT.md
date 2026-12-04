@@ -1,7 +1,16 @@
 # TACR 0.1.0-alpha.2 — performance characterization
 
-**Scope.** Measured performance of the *published* 0.1.0-alpha.2 artifacts: Python wheel `tacr-0.1.0a2`
-(SHA-256 `8dc81df5…`) and Kotlin jar `tacr-kotlin-0.1.0-alpha.2` (SHA-256 `88d6bc2d…`). No production code, protocol
+**Scope.** Measured performance of the *published* 0.1.0-alpha.2 artifacts, which were built from release tag
+[`v0.1.0-alpha.2`](https://github.com/killermelon1458/tacr/releases/tag/v0.1.0-alpha.2) (commit `2212f44`) and downloaded
+as its release assets:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `tacr-0.1.0a2-py3-none-any.whl` | `8dc81df58f87668b66e77cd1be51808c8e1115f48d4a0dfd3a6c2f9474504c54` |
+| `tacr-kotlin-0.1.0-alpha.2.jar` (from `tacr-kotlin-0.1.0-alpha.2-maven-repo.tar.gz`) | `88d6bc2d36958df667860e198ed2e2d84833a9c68b73dfa3f0fefd7a40546e73` |
+
+Every Python record carries the hash of the imported `tacr` source tree, and every Kotlin record the SHA-256 of the
+jar on the classpath. The benchmark tooling itself was developed after the release, on `main`. No production code, protocol
 behaviour, validation or durability setting was changed; every configuration that a published capability or the
 V1 capacity rules do not admit was skipped and recorded, never forced. These are measurements of particular builds
 on particular machines, not qualification evidence and not a specification change.
@@ -18,8 +27,8 @@ records as `warmup: true`). Raw records: `results/**/*.jsonl`; derived tables: `
 | Question | Answer (measured) |
 | --- | --- |
 | Python ceiling | **~2.0 MiB/s** in one process, **~3.7–4.2 MiB/s** across two processes, flat across C ≥ 1 KiB. 97 % of CPU in the pure-Python CRC-32C (`tacr/integrity.py`). |
-| Kotlin ceiling (memory) | **~280–345 MiB/s** in one process, **~360–410 MiB/s** across two processes (sender and receiver on separate cores). Plateau from **C ≈ 8–16 KiB** upward. |
-| Durable storage | Bound by **sync latency**, not bandwidth: per chunk ≈ (receiver syncs per chunk) × (device sync latency). Kotlin ≈ 3 fsync/chunk, Python ≈ 10 fdatasync/chunk. On the obtuse SATA SSD: Kotlin 0.6 MiB/s @ 4 KiB → 8 @ 64 KiB → 18–20 @ ARQS → 60–70 @ 1 MiB; Python 0.2 → 1.2–1.7 MiB/s. |
+| Kotlin ceiling (memory) | **~280–345 MiB/s** in one process, **~313–408 MiB/s** across two processes (sender and receiver on separate cores). Plateau from **C ≈ 8–16 KiB** upward. |
+| Durable storage | Bound by **sync latency**, not bandwidth. A simple model — per chunk ≈ (receiver syncs per chunk) × (device sync latency) — matches the measurements (§2.2). Kotlin ≈ 3 fsync/chunk, Python ≈ 10 fdatasync/chunk. On the obtuse SATA SSD: Kotlin 0.6 MiB/s @ 4 KiB → 8 @ 64 KiB → 18–20 @ ARQS → 60–70 @ 1 MiB; Python 0.2 → 1.2–1.7 MiB/s. |
 | Small chunks | Below ~2 KiB Kotlin collapses with object size: per-chunk receiver cost is **O(N)** (whole state record re-encoded and CRC'd per accepted chunk), so a transfer is **O(N²)**. At C = 256 B: 54 MiB/s @ 1 MiB object → 8.3 MiB/s @ 30 MiB. |
 | Protocol overhead | ≈ 36/C of payload for large objects (DATA framing); fixed control frames dominate below ~1 MiB objects. 0.024 % at the ARQS chunk with L = 16 MiB; 15.7 % at C = 256 B. |
 | Memory | Durable Kotlin transfers of 1 GiB: live heap ≤ 52 MiB per side; complete unchanged with `-Xmx256m`. Memory-mode tooling holds the object itself (by design of the benchmark). |
@@ -65,6 +74,10 @@ sequential writes and records the QLC drive's flush backlog instead.
 | --- | --- | --- |
 | Python `SQLiteStore` (`journal_mode=DELETE`, `synchronous=EXTRA`) | **10.0–11.2 fdatasync per chunk** | O(1) per transfer (≈ 25) |
 | Kotlin `FileStateStore` + `DirectoryStorage` | **3.0–4.1 fsync per chunk** | O(1) per transfer (15) |
+
+Model check at C = 4 KiB on obtuse (sync latency from §2.1, median 1.9 ms): Python 10 × 1.9 ms per chunk predicts
+0.21 MiB/s, measured 0.22–0.27 MiB/s; Kotlin ≈ 3 syncs per chunk predicts ≈ 0.5–0.7 MiB/s, measured 0.54–0.67 MiB/s.
+The model is a consistency check, not a fitted performance model.
 
 ## 3. Network-independent results (obtuse)
 
@@ -112,7 +125,7 @@ variation of each other for every pairing. Two processes beat one process becaus
 ![fig5](report/figures/fig5_cpu_and_memory.png)
 
 CPU per GiB (16 MiB, C = 64 KiB, memory): Kotlin 3.8 s sender / 4.5 s receiver; Python 388 s / 259 s — Python is
-≈ 70–100× more CPU per byte, essentially all in CRC-32C. The Python sender costs more than the receiver because it
+58× (receiver) to 102× (sender) more CPU per byte, essentially all in CRC-32C. The Python sender costs more than the receiver because it
 runs three CRC passes over each chunk (preparation, send-time source check, frame CRC) against the receiver's two.
 
 ### 3.4 Chunk count: Kotlin O(N²) at small C
@@ -136,8 +149,20 @@ cost is dominated by CRC over the payload, linear in L).
 
 The benchmark adapter carrying synthetic records of the same sizes: Python ≥ 450 MiB/s at 292-byte records,
 2.2–3.6 GiB/s at ≥ 4 KiB; Kotlin 1.4 GiB/s at 292 B, 2.9–3.8 GiB/s at ≥ 4 KiB (Unix socket and localhost TCP).
-These are ≥ 100× the TACR rates measured through the same adapter, so the adapter is not the bottleneck anywhere
-locally.
+Ratio of adapter ceiling to TACR goodput, both measured over the same transport at the same chunk size
+(two processes, memory storage; `report/summary.json`):
+
+| Pairing | Adapter / TACR |
+| --- | --- |
+| Python→Python, Python→Kotlin, Kotlin→Python (C = 4 KiB – 1 MiB) | 544–1,410× |
+| Kotlin→Kotlin, Unix socket (C = 4 KiB – 1 MiB) | 9.0–10.8× |
+| Kotlin→Kotlin, localhost TCP (C = 4 KiB – 1 MiB) | 8.0–9.0× |
+| Any pairing, C = 256 B | not determined (no two-process TACR run at 256 B) |
+
+So the adapter is far from limiting any pairing that includes Python. For Kotlin→Kotlin it is only about an
+order of magnitude faster than TACR: it is not the bottleneck, but its cost is not negligible. If the adapter's work
+did not overlap TACR's at all, it would account for roughly 1/9 to 1/12 of two-process Kotlin wall time
+(**estimate**, not measured; reading and parsing happen on a separate thread, so the real share is lower).
 
 ### 3.6 Memory
 
@@ -174,8 +199,8 @@ loss-free run (it requests all missing chunks at once), so control traffic from 
   938–939 Mbit/s gateway→obtuse (−P 1 and −P 4 alike; retransmits mostly in the gateway→obtuse direction, 199–1,464 per test, versus 0–111 the other way); Tailscale 881–887 Mbit/s
   obtuse→gateway, 856–862 Mbit/s gateway→obtuse.
 * **Adapter ceiling across the wire** (`network_null_*`): 111–112 MiB/s on the LAN for all four pairings in both
-  directions — the 1 GbE TCP payload limit; 101–107 MiB/s over Tailscale. CPU per GiB moved: 0.2–1.9 s; i.e. the
-  adapter is never the limit.
+  directions — the 1 GbE TCP payload limit; 101–107 MiB/s over Tailscale. CPU per GiB moved: 0.2–1.9 s. On the
+  network the wire, not the adapter, sets this ceiling.
 
 ### 4.2 TACR over the LAN (`network_lan`, Fig. 6, Fig. 7)
 
@@ -214,7 +239,7 @@ gateway's older CPU makes a Python sender on gateway ≈ 20 % slower than on obt
 | durable, C = 183,893 | 13.1 | 18.7 |
 
 The null adapter loses 5–8 % over Tailscale (encapsulation adds ≈ 11 % to the bytes on the Ethernet NIC), and
-TACR loses the same fraction of its data phase. CPU (sysmon, null-adapter runs at ≈ 120 MB/s on the NIC): 1.34–1.36
+TACR loses the same fraction of its data phase. CPU (`results/network/sysmon-*.jsonl.gz`, null-adapter runs at ≈ 120 MB/s on the NIC): 1.34–1.36
 busy cores per host over Tailscale versus 0.44 (gateway) / 0.69 (obtuse) on the plain LAN. Python pairings over
 Tailscale (2.8–4.2 MiB/s) are indistinguishable from the LAN.
 
@@ -250,6 +275,9 @@ Tailscale (2.8–4.2 MiB/s) are indistinguishable from the LAN.
 | Tailscale | As LAN, −5–8 % for encapsulation; ≈ 0.9 extra cores per host, not limiting on these machines |
 
 ## 7. Optimization opportunities (not implemented; for the maintainers to evaluate)
+
+Ranked by expected benefit. The stated effects are **estimates** derived from the profiles and measurements
+cited, not measured results of a change.
 
 1. **Kotlin receiver progress commit (largest effect at small C).** Avoid re-encoding and checksumming the full
    state record, including the N-bit bitmap, on every accepted chunk — e.g. incremental or batched validity

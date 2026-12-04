@@ -15,9 +15,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import orchestrate as o  # noqa: E402
 import suites as S  # noqa: E402
 
-ADDR = {  # physical LAN (1000BASE-T) and Tailscale addresses
-    ("lan", "obtuse"): "192.168.1.189", ("lan", "gateway"): "192.168.1.52",
-    ("tailscale", "obtuse"): "100.64.0.1", ("tailscale", "gateway"): "100.64.0.2",
+ADDR = {  # physical LAN (1000BASE-T) and Tailscale addresses of the two benchmark hosts; override per environment.
+    # The published results show the Tailscale addresses as 100.64.0.1 / 100.64.0.2 (consistent placeholders).
+    ("lan", "obtuse"): os.environ.get("TACRBENCH_LAN_OBTUSE", "192.168.1.189"),
+    ("lan", "gateway"): os.environ.get("TACRBENCH_LAN_GATEWAY", "192.168.1.52"),
+    ("tailscale", "obtuse"): os.environ.get("TACRBENCH_TS_OBTUSE", "100.64.0.1"),
+    ("tailscale", "gateway"): os.environ.get("TACRBENCH_TS_GATEWAY", "100.64.0.2"),
 }
 IFACE = {"obtuse": ["enp4s0f0", "tailscale0"], "gateway": ["enp3s0", "wlp6s0", "tailscale0"]}
 DISK = {"obtuse": ["sdb"], "gateway": ["sda"]}
