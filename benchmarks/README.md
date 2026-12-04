@@ -72,3 +72,23 @@ adapter's own ceiling.
 
 Receiver `CONFIRMED`, sender `SENT_COMPLETE`, and the SHA-256 of the receiver's verified output equal to the
 generator's digest. The orchestrator refuses to record a two-process run that fails any of these.
+
+## Environment changes made by this benchmark work
+
+**gateway** (second machine; no root used, nothing outside the benchmark user's home touched):
+
+* `~/tacr-bench/venv` — Python venv created with `--without-pip`; the published `tacr` wheel unzipped into its
+  `site-packages` (no ensurepip on the host).
+* `~/tacr-bench/tools/x` — iperf3 3.16 with `libiperf0` and `libsctp1`, fetched with `apt-get download` and
+  unpacked with `dpkg-deb -x` (not installed system-wide; used through `LD_LIBRARY_PATH`).
+* `~/tacr-bench/repo/benchmarks` — copy of this directory plus the built Kotlin distribution (`run/sync_remote.sh`).
+* Removed after the runs: `~/tacr-bench/data` (test objects, 1.3 GB), `~/tacr-bench/work`, `~/tacr-bench/run`
+  (sysmon logs, copied into `results/network/` first). No listener, service, firewall, SSH or Tailscale setting
+  was changed; every listener bound one LAN or Tailscale address, accepted one connection and exited.
+* Remaining footprint 4.3 MB; remove with `rm -rf ~/tacr-bench` on gateway when no longer needed.
+* `tools/gateway_install_deps.sh` is an optional, owner-run `sudo` script that installs permanent development and
+  benchmarking packages (JDK 21, Python venv/pip, iperf3 with its daemon disabled, ethtool, sysstat, fio, strace,
+  perf, …). It was **not** run by the agent.
+
+**obtuse** (primary machine): `~/tacr-bench/` holds the venv (16 MB), generated test objects (`data/`, 1.5 GB,
+regenerable) and suite stdout logs (`run/`). Remove with `rm -rf ~/tacr-bench` when no longer needed.

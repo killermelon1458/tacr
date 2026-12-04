@@ -1,0 +1,367 @@
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 1f7a319bf55e --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=524400 > B
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 1f7a319bf55e --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=524400 > B
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id b0ec5c1bdabf --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=262256 > B
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id b0ec5c1bdabf --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=262256 > B
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id e5c91e5a83de --reps 3 --warmup 1 --retry-after 20
+invalid layout: RECOVERY_MANIFEST 64+32N=131136 > B
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id e5c91e5a83de --reps 3 --warmup 1 --retry-after 20
+invalid layout: RECOVERY_MANIFEST 64+32N=131136 > B
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 139544c871e3 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 139544c871e3 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id baecf023236d --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id baecf023236d --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id ec130e208748 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id ec130e208748 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id e18a54008286 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id e18a54008286 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 189076011cb3 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: RECOVERY_MANIFEST 64+32N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 189076011cb3 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: RECOVERY_MANIFEST 64+32N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id ee1773f2549b --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id ee1773f2549b --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id bef4f445392c --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id bef4f445392c --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id f2c7ecfcbe1f --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id f2c7ecfcbe1f --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=524400 > B
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 793b55fc0f14 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 793b55fc0f14 --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=262256 > B
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 5511c169f8f7 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: RECOVERY_MANIFEST 64+32N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 5511c169f8f7 --reps 3 --warmup 1 --retry-after 20
+invalid layout: RECOVERY_MANIFEST 64+32N=131136 > B
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 30746d803ec2 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 30746d803ec2 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id 9a279ee2e15f --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id 9a279ee2e15f --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 487b0cd5a06a --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=524400 > B
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 487b0cd5a06a --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 52274c304f35 --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=262256 > B
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 52274c304f35 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 30fae50870d3 --reps 3 --warmup 1 --retry-after 20
+invalid layout: RECOVERY_MANIFEST 64+32N=131136 > B
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 30fae50870d3 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: RECOVERY_MANIFEST 64+32N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 092546e7ab82 --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 092546e7ab82 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id 2ae37b72fb1b --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id 2ae37b72fb1b --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id fdb6a2ef2344 --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=524400 > B
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id fdb6a2ef2344 --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=524400 > B
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 49027932ef88 --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=262256 > B
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 49027932ef88 --reps 3 --warmup 1 --retry-after 20
+invalid layout: MANIFEST 112+4N=262256 > B
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id c81cfbdba51e --reps 3 --warmup 1 --retry-after 20
+invalid layout: RECOVERY_MANIFEST 64+32N=131136 > B
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id c81cfbdba51e --reps 3 --warmup 1 --retry-after 20
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 403, in main
+    sock = open_socket(a)
+           ^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 150, in open_socket
+    s.connect(addr)
+ConnectionRefusedError: [Errno 111] Connection refused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 8cfe88f036d1 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 8cfe88f036d1 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id c126f2209e7f --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id c126f2209e7f --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id d273a40c253f --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id d273a40c253f --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id b4433a8fa6f9 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id b4433a8fa6f9 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 29ffe7943639 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: RECOVERY_MANIFEST 64+32N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 29ffe7943639 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: RECOVERY_MANIFEST 64+32N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id f1e5ae8f78da --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id f1e5ae8f78da --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id 5023afcef3d1 --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id 5023afcef3d1 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 8180f4287ffb --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 8180f4287ffb --reps 3 --warmup 1 --retry-after 20
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 403, in main
+    sock = open_socket(a)
+           ^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 150, in open_socket
+    s.connect(addr)
+ConnectionRefusedError: [Errno 111] Connection refused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id a11d6777fb86 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id a11d6777fb86 --reps 3 --warmup 1 --retry-after 20
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 403, in main
+    sock = open_socket(a)
+           ^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 150, in open_socket
+    s.connect(addr)
+ConnectionRefusedError: [Errno 111] Connection refused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 93071a489048 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: RECOVERY_MANIFEST 64+32N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 93071a489048 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id be91f5343a35 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.net.BindException: Address already in use
+	at java.base/sun.nio.ch.Net.bind0(Native Method)
+	at java.base/sun.nio.ch.Net.bind(Net.java:577)
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.netBind(ServerSocketChannelImpl.java:344)
+	at java.base/sun.nio.ch.ServerSocketChannelImpl.bind(ServerSocketChannelImpl.java:301)
+	at tacrbench.Link$Companion.open(Peer.kt:113)
+	at tacrbench.Peer.run(Peer.kt:143)
+	at tacrbench.MainKt.main(Main.kt:8)
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id be91f5343a35 --reps 3 --warmup 1 --retry-after 20
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 403, in main
+    sock = open_socket(a)
+           ^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 150, in open_socket
+    s.connect(addr)
+ConnectionRefusedError: [Errno 111] Connection refused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id df92237fb8bf --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id df92237fb8bf --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id b42296d4273c --reps 3 --warmup 1 --retry-after 20
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 403, in main
+    sock = open_socket(a)
+           ^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 141, in open_socket
+    s, _ = srv.accept()
+           ^^^^^^^^^^^^
+  File "/usr/lib/python3.12/socket.py", line 295, in accept
+    fd, addr = self._accept()
+               ^^^^^^^^^^^^^^
+TimeoutError: timed out
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id b42296d4273c --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 30a8d320b794 --reps 3 --warmup 1 --retry-after 20
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 403, in main
+    sock = open_socket(a)
+           ^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 141, in open_socket
+    s, _ = srv.accept()
+           ^^^^^^^^^^^^
+  File "/usr/lib/python3.12/socket.py", line 295, in accept
+    fd, addr = self._accept()
+               ^^^^^^^^^^^^^^
+TimeoutError: timed out
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 30a8d320b794 --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: MANIFEST 112+4N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 0904ce18ed9b --reps 3 --warmup 1 --retry-after 20
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 403, in main
+    sock = open_socket(a)
+           ^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/peer.py", line 141, in open_socket
+    s, _ = srv.accept()
+           ^^^^^^^^^^^^
+  File "/usr/lib/python3.12/socket.py", line 295, in accept
+    fd, addr = self._accept()
+               ^^^^^^^^^^^^^^
+TimeoutError: timed out
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 0904ce18ed9b --reps 3 --warmup 1 --retry-after 20
+Exception in thread "main" java.lang.IllegalStateException: invalid layout: RECOVERY_MANIFEST 64+32N > B
+	at tacrbench.Peer.run(Peer.kt:140)
+	at tacrbench.MainKt.main(Main.kt:8)
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id fc73069239fc --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id fc73069239fc --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id 3cac16ce8555 --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 1048576 --budget 1048612 --storage memory --cache warm --run-id 3cac16ce8555 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id aeb892a316a8 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id aeb892a316a8 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 641aab5c487d --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 641aab5c487d --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 84db0ea451a6 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 84db0ea451a6 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 7796b8b98039 --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 7796b8b98039 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 944c6a4dbabb --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 944c6a4dbabb --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 8cce23df32e8 --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 8cce23df32e8 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 85ee127d884e --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 85ee127d884e --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 6651bfbda9ab --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 6651bfbda9ab --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 2abe5c19134a --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 2abe5c19134a --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id cdc227483536 --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id cdc227483536 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id d09b79d0ea3d --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id d09b79d0ea3d --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 2846115459bd --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect unix:/home/obtuse/tacr-bench/run/bench.sock --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 2846115459bd --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 0e4cd304a20f --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 0e4cd304a20f --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 839a0645bd20 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 839a0645bd20 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 1d54465e575a --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 1d54465e575a --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 36c7a7140892 --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 36c7a7140892 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 29d4da80976e --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 29d4da80976e --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 80e2b276845a --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id 80e2b276845a --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id e34d21dbdb33 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id e34d21dbdb33 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id cf2234e2af86 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id cf2234e2af86 --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id c54621420ccb --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id c54621420ccb --reps 3 --warmup 1 --retry-after 20
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 2573062a8f31 --reps 3 --warmup 1 --retry-after 20
+
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 183893 --budget 183929 --storage memory --cache warm --run-id 2573062a8f31 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 8ed6241bb2d2 --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 33554432 --chunk 256 --budget 292 --storage memory --cache warm --run-id 8ed6241bb2d2 --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 926f08a696de --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 4096 --budget 4132 --storage memory --cache warm --run-id 926f08a696de --reps 3 --warmup 1 --retry-after 20
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py peer --role receiver --engine null --listen 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id ccb0e043dd9a --reps 3 --warmup 1 --retry-after 20
+
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt peer --role sender --engine null --connect 127.0.0.1:47200 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --length 268435456 --chunk 65536 --budget 65572 --storage memory --cache warm --run-id ccb0e043dd9a --reps 3 --warmup 1 --retry-after 20

@@ -89,6 +89,15 @@ class Link(private val ch: SocketChannel, private val maxFrame: Long) {
         return got.subList(0, i)
     }
 
+    /** One record; any records that follow stay queued (e.g. the peer's barrier record). */
+    fun takeOne(): ByteArray {
+        while (true) {
+            val got = take(50)
+            if (got.isNotEmpty()) { if (got.size > 1) pushFront(got.subList(1, got.size)); return got[0] }
+            check(!eof) { "eof" }
+        }
+    }
+
     fun await(timeoutMs: Long) = lock.withLock {
         if (q.isEmpty() && !eof) ready.await(timeoutMs, TimeUnit.MILLISECONDS)
     }
@@ -308,11 +317,11 @@ object Peer {
         val cpu0 = Proc.cpu()
         val m = linkedMapOf<String, Any?>()
         if (role == "sender") {
-            while (link.take(50).isEmpty()) check(!link.eof)
+            link.takeOne()
             val t0 = now()
             for (i in 0 until n) { val f = if (i < n - 1) full else last; tx.frames++; tx.bytes += f.size; link.queue(f) }
             link.flush()
-            while (link.take(50).isEmpty()) check(!link.eof)
+            link.takeOne()
             m["first_to_last"] = secs(t0, now())
         } else {
             link.queue("TACR\u0001\u0004req".toByteArray()); link.flush()

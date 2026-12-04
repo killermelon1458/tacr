@@ -1,0 +1,20 @@
+# Kotlin inproc memory L=16777216 C=256 B=4194304 (JFR ExecutionSample, warmup 1 + 1 measured rep), top self frames
+183 samples
+  41.0% tacr.core.ChunkBitmap.toBytes() 
+  38.3% tacr.core.Crc32c$Companion.advance(int, byte[], int, int) 
+   6.6% java.util.Arrays.copyOf(byte[], int) 
+   3.8% tacr.v1.TacrEngine$onData$publisher$1.commit(int) 
+   2.2% tacr.v1.StateRecord$Companion.access$str(StateRecord$Companion, ByteArrayOutputStream, String) 
+   1.1% tacr.v1.StateRecord$Companion.access$opt(StateRecord$Companion, ByteArrayOutputStream, byte[]) 
+   1.1% tacrbench.InProc.one(long, long, long, String, String, File, File) 
+   1.1% sun.security.provider.SHA2.implCompress0(byte[], int) 
+   0.5% tacr.v1.Wire.encodeManifest(TransferId, long, long, long, byte[], int[]) 
+   0.5% tacr.v1.TransferId.equals(Object) 
+   0.5% tacr.v1.TacrEngine.poll$default(TacrEngine, String, int, Object) 
+
+# call chains (4 frames)
+ 41.0%  tacr.core.ChunkBitmap.toBytes()  <- tacr.v1.StateRecord.encode()  <- tacr.v1.TacrEngine$onData$publisher$1.commit(int)  <- tacr.core.Reconstructor.offer(int, byte[], int, int, ChunkExpectation, ProgressPublisher) 
+ 36.6%  tacr.core.Crc32c$Companion.advance(int, byte[], int, int)  <- tacr.core.Crc32c$Companion.access$advance(Crc32c$Companion, int, byte[], int, int)  <- tacr.core.Crc32c.update(byte[], int, int)  <- tacr.core.Crc32c$Companion.of(byte[], int, int) 
+  4.9%  java.util.Arrays.copyOf(byte[], int)  <- java.io.ByteArrayOutputStream.ensureCapacity(int)  <- java.io.ByteArrayOutputStream.write(byte[], int, int)  <- java.io.OutputStream.write(byte[]) 
+  3.8%  tacr.v1.TacrEngine$onData$publisher$1.commit(int)  <- tacr.core.Reconstructor.offer(int, byte[], int, int, ChunkExpectation, ProgressPublisher)  <- tacr.v1.TacrEngine.onData(TacrEngine$Transfer, Frame, List)  <- tacr.v1.TacrEngine.receiverInput(TacrEngine$Transfer, Frame, List) 
+  2.2%  tacr.v1.StateRecord$Companion.access$str(StateRecord$Companion, ByteArrayOutputStream, String)  <- tacr.v1.StateRecord.encode()  <- tacr.v1.TacrEngine$onData$publisher$1.commit(int)  <- tacr.core.Reconstructor.offer(int, byte[], int, int, ChunkExpectation, ProgressPublisher) 

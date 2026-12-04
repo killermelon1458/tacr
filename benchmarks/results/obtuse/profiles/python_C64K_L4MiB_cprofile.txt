@@ -1,0 +1,19 @@
+# Python inproc memory L=4194304 C=65536 B=1048576, cProfile, 1 rep
+Thu Dec  3 16:06:08 2026    /tmp/claude-1000/s/326980504430/scratchpad/prof/py64k.prof
+
+         73579 function calls (72301 primitive calls) in 2.580 seconds
+
+   Ordered by: internal time
+   List reduced from 1217 to 8 due to restriction <8>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      462    2.503    0.005    2.503    0.005 ~/tacr-bench/venv/lib/python3.12/site-packages/tacr/integrity.py:16(crc32c)
+      162    0.006    0.000    0.006    0.000 {method 'update' of '_hashlib.HASH' objects}
+    136/1    0.005    0.000    2.581    2.581 {built-in method builtins.exec}
+       76    0.005    0.000    0.005    0.000 {built-in method marshal.loads}
+       86    0.003    0.000    0.003    0.000 {method 'read' of '_io.BufferedReader' objects}
+  263/257    0.002    0.000    0.008    0.000 {built-in method builtins.__build_class__}
+        1    0.002    0.002    0.002    0.002 ~/tacr-bench/venv/lib/python3.12/site-packages/tacr/storage.py:88(__init__)
+        5    0.002    0.000    0.002    0.000 {built-in method _imp.create_dynamic}
+
+

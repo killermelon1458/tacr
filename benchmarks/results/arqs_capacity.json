@@ -1,0 +1,151 @@
+{
+  "arqs_default_max_packet_bytes": 262144,
+  "arqs_json_fixed_bytes_with_e2ee_headers": 231,
+  "pumping_tracker_wire_budget": 184320,
+  "fixture_check": [
+    {
+      "payload": 42,
+      "fixture_envelope": 406,
+      "formula": 406,
+      "representative": 406,
+      "match": true,
+      "prefix_match": true
+    },
+    {
+      "payload": 256,
+      "fixture_envelope": 622,
+      "formula": 622,
+      "representative": 622,
+      "match": true,
+      "prefix_match": true
+    },
+    {
+      "payload": 0,
+      "fixture_envelope": 363,
+      "formula": 363,
+      "representative": 363,
+      "match": true,
+      "prefix_match": true
+    },
+    {
+      "payload": 42,
+      "fixture_envelope": 406,
+      "formula": 406,
+      "representative": 406,
+      "match": true,
+      "prefix_match": true
+    },
+    {
+      "payload": 34,
+      "fixture_envelope": 398,
+      "formula": 398,
+      "representative": 398,
+      "match": true,
+      "prefix_match": true
+    },
+    {
+      "payload": 42,
+      "fixture_envelope": 406,
+      "formula": 406,
+      "representative": 406,
+      "match": true,
+      "prefix_match": true
+    },
+    {
+      "payload": 64,
+      "fixture_envelope": 428,
+      "formula": 428,
+      "representative": 428,
+      "match": true,
+      "prefix_match": true
+    },
+    {
+      "payload": 65,
+      "fixture_envelope": 429,
+      "formula": 429,
+      "representative": 429,
+      "match": true,
+      "prefix_match": true
+    }
+  ],
+  "cases": {
+    "pumping_tracker_context_45B/server_default": {
+      "context_bytes": 45,
+      "tacr_budget_B": 196043,
+      "tacr_chunk_C": 196007,
+      "e2ee_overhead": 391,
+      "wire_bytes": 196434,
+      "base64_chars": 261912,
+      "arqs_packet_bytes": 262143,
+      "arqs_packet_bytes_at_B_plus_1": 262147,
+      "wire_bytes_at_B_plus_1": 196435,
+      "tacr_Ncap": 6124,
+      "tacr_Lcap_at_tight_C": 1200346868
+    },
+    "pumping_tracker_context_45B/pumping_tracker_carrier": {
+      "context_bytes": 45,
+      "tacr_budget_B": 183929,
+      "tacr_chunk_C": 183893,
+      "e2ee_overhead": 391,
+      "wire_bytes": 184320,
+      "base64_chars": 245760,
+      "arqs_packet_bytes": 245991,
+      "arqs_packet_bytes_at_B_plus_1": 245995,
+      "wire_bytes_at_B_plus_1": 184321,
+      "tacr_Ncap": 5745,
+      "tacr_Lcap_at_tight_C": 1056465285
+    },
+    "worst_case_context_128B/server_default": {
+      "context_bytes": 128,
+      "tacr_budget_B": 195960,
+      "tacr_chunk_C": 195924,
+      "e2ee_overhead": 474,
+      "wire_bytes": 196434,
+      "base64_chars": 261912,
+      "arqs_packet_bytes": 262143,
+      "arqs_packet_bytes_at_B_plus_1": 262147,
+      "wire_bytes_at_B_plus_1": 196435,
+      "tacr_Ncap": 6121,
+      "tacr_Lcap_at_tight_C": 1199250804
+    },
+    "worst_case_context_128B/pumping_tracker_carrier": {
+      "context_bytes": 128,
+      "tacr_budget_B": 183846,
+      "tacr_chunk_C": 183810,
+      "e2ee_overhead": 474,
+      "wire_bytes": 184320,
+      "base64_chars": 245760,
+      "arqs_packet_bytes": 245991,
+      "arqs_packet_bytes_at_B_plus_1": 245995,
+      "wire_bytes_at_B_plus_1": 184321,
+      "tacr_Ncap": 5743,
+      "tacr_Lcap_at_tight_C": 1055620830
+    },
+    "min_context_1B/server_default": {
+      "context_bytes": 1,
+      "tacr_budget_B": 196088,
+      "tacr_chunk_C": 196052,
+      "e2ee_overhead": 346,
+      "wire_bytes": 196434,
+      "base64_chars": 261912,
+      "arqs_packet_bytes": 262143,
+      "arqs_packet_bytes_at_B_plus_1": 262147,
+      "wire_bytes_at_B_plus_1": 196435,
+      "tacr_Ncap": 6125,
+      "tacr_Lcap_at_tight_C": 1200818500
+    },
+    "min_context_1B/pumping_tracker_carrier": {
+      "context_bytes": 1,
+      "tacr_budget_B": 183974,
+      "tacr_chunk_C": 183938,
+      "e2ee_overhead": 346,
+      "wire_bytes": 184320,
+      "base64_chars": 245760,
+      "arqs_packet_bytes": 245991,
+      "arqs_packet_bytes_at_B_plus_1": 245995,
+      "wire_bytes_at_B_plus_1": 184321,
+      "tacr_Ncap": 5747,
+      "tacr_Lcap_at_tight_C": 1057091686
+    }
+  }
+}

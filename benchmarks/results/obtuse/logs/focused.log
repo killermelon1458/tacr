@@ -1,0 +1,100 @@
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 1048576 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 5 --warmup 2 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 2097152 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 5 --warmup 2 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 4194304 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 5 --warmup 2 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 8388608 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 5 --warmup 2 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 5 --warmup 2 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 31457280 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 5 --warmup 2 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 262144 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 2 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/inproc.py", line 131, in main
+    rec = one_transfer(a, i, i < a.warmup)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/inproc.py", line 35, in one_transfer
+    snd.prepare()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/engines.py", line 104, in prepare
+    self.tid = self.engine.create_send(CONTEXT, self.source, self.chunk, self.budget)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/tacr-bench/venv/lib/python3.12/site-packages/tacr/engine.py", line 113, in call
+    return method(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/tacr-bench/venv/lib/python3.12/site-packages/tacr/engine.py", line 306, in create_send
+    raise TransferError("RESOURCES")
+tacr.engine.TransferError: RESOURCES
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 1048576 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 2 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/inproc.py", line 131, in main
+    rec = one_transfer(a, i, i < a.warmup)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/inproc.py", line 35, in one_transfer
+    snd.prepare()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/engines.py", line 104, in prepare
+    self.tid = self.engine.create_send(CONTEXT, self.source, self.chunk, self.budget)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/tacr-bench/venv/lib/python3.12/site-packages/tacr/engine.py", line 113, in call
+    return method(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/tacr-bench/venv/lib/python3.12/site-packages/tacr/engine.py", line 306, in create_send
+    raise TransferError("RESOURCES")
+tacr.engine.TransferError: RESOURCES
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 4194304 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 2 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/inproc.py", line 131, in main
+    rec = one_transfer(a, i, i < a.warmup)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/inproc.py", line 35, in one_transfer
+    snd.prepare()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/engines.py", line 104, in prepare
+    self.tid = self.engine.create_send(CONTEXT, self.source, self.chunk, self.budget)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/tacr-bench/venv/lib/python3.12/site-packages/tacr/engine.py", line 113, in call
+    return method(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/tacr-bench/venv/lib/python3.12/site-packages/tacr/engine.py", line 306, in create_send
+    raise TransferError("RESOURCES")
+tacr.engine.TransferError: RESOURCES
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 8388608 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 2 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+Traceback (most recent call last):
+  File "/home/obtuse/git/tacr/benchmarks/python/bench.py", line 22, in <module>
+    m.main()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/inproc.py", line 131, in main
+    rec = one_transfer(a, i, i < a.warmup)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/inproc.py", line 35, in one_transfer
+    snd.prepare()
+  File "/home/obtuse/git/tacr/benchmarks/python/tacrbench/engines.py", line 104, in prepare
+    self.tid = self.engine.create_send(CONTEXT, self.source, self.chunk, self.budget)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/tacr-bench/venv/lib/python3.12/site-packages/tacr/engine.py", line 113, in call
+    return method(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/obtuse/tacr-bench/venv/lib/python3.12/site-packages/tacr/engine.py", line 306, in create_send
+    raise TransferError("RESOURCES")
+tacr.engine.TransferError: RESOURCES
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 4096 --budget 131136 --storage memory --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 16777216 --chunk 4096 --budget 131136 --storage memory --cache warm --reps 3 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 4096 --budget 131136 --storage durable --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 65536 --budget 65572 --storage memory --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 16777216 --chunk 65536 --budget 65572 --storage memory --cache warm --reps 3 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 65536 --budget 65572 --storage durable --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 16777216 --chunk 65536 --budget 65572 --storage durable --cache warm --reps 3 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 183893 --budget 183929 --storage memory --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 16777216 --chunk 183893 --budget 183929 --storage memory --cache warm --reps 3 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 183893 --budget 183929 --storage durable --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 16777216 --chunk 183893 --budget 183929 --storage durable --cache warm --reps 3 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 1048576 --budget 1048612 --storage memory --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 16777216 --chunk 1048576 --budget 1048612 --storage memory --cache warm --reps 3 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 16777216 --chunk 1048576 --budget 1048612 --storage durable --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 1048576 --chunk 183893 --budget 183929 --storage memory --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 1048576 --chunk 183893 --budget 183929 --storage memory --cache warm --reps 3 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ java -Xmx3g -cp '/home/obtuse/git/tacr/benchmarks/kotlin/build/install/tacr-bench/lib/*' tacrbench.MainKt inproc --length 1048576 --chunk 183893 --budget 183929 --storage durable --cache warm --reps 7 --warmup 3 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 1048576 --chunk 183893 --budget 183929 --storage durable --cache warm --reps 3 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 262144 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 2 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 1048576 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 2 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 4194304 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 2 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused
+$ /home/obtuse/tacr-bench/venv/bin/python /home/obtuse/git/tacr/benchmarks/python/bench.py inproc --length 8388608 --chunk 256 --budget 4194304 --storage memory --cache warm --reps 2 --warmup 0 --data-dir /home/obtuse/tacr-bench/data --work-dir /home/obtuse/tacr-bench/work --suite focused

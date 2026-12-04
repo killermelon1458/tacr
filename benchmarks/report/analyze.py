@@ -13,6 +13,7 @@ Metric definitions (all from raw records; medians over measured, non-warmup repe
 
 import json
 import os
+import textwrap
 import statistics as st
 from collections import defaultdict
 
@@ -221,7 +222,7 @@ def line_chart(plt, path, title, series, xlabel, ylabel, logy=True, note=None, x
     ax.set_title(title, loc="left", color=INK, fontsize=11)
     ax.legend(loc=legend_loc, fontsize=8.5)
     if note:
-        fig.text(0.01, -0.02, note, fontsize=7.5, color=INK2, ha="left", va="top", wrap=True)
+        fig.text(0.01, -0.02, textwrap.fill(note, 140), fontsize=7.5, color=INK2, ha="left", va="top", wrap=True)
     fig.savefig(path)
     plt.close(fig)
 
@@ -245,7 +246,7 @@ def bar_chart(plt, path, title, labels, values, ylabel, colors=None, note=None, 
     ax.set_title(title, loc="left", color=INK, fontsize=11)
     ax.grid(axis="x", visible=False)
     if note:
-        fig.text(0.01, -0.02, note, fontsize=7.5, color=INK2, ha="left", va="top", wrap=True)
+        fig.text(0.01, -0.02, textwrap.fill(note, 140), fontsize=7.5, color=INK2, ha="left", va="top", wrap=True)
     fig.savefig(path)
     plt.close(fig)
 
@@ -366,12 +367,12 @@ def figures(groups):
     rows = []
     for (label, kw) in (
             ("in-process\nobtuse", dict(suite="large", pair="kotlin->kotlin", storage="memory", L=GiB, C=MiB)),
-            ("unix socket\nobtuse", dict(suite="cross_local", pair="kotlin->kotlin", transport="unix", storage="memory", L=GiB, C=MiB)),
+            ("Unix socket\nobtuse", dict(suite="cross_local", pair="kotlin->kotlin", transport="unix", storage="memory", L=GiB, C=MiB)),
             ("localhost TCP\nobtuse", dict(suite="cross_local", pair="kotlin->kotlin", transport="tcp", storage="memory", L=GiB, C=MiB)),
-            ("LAN\nobtuse->gateway", dict(suite="network_lan", pair="kotlin->kotlin", storage="memory", L=GiB, C=MiB, sender_host="obtuse")),
-            ("LAN\ngateway->obtuse", dict(suite="network_lan", pair="kotlin->kotlin", storage="memory", L=GiB, C=MiB, sender_host="gateway")),
-            ("Tailscale\nobtuse->gateway", dict(suite="network_tailscale", pair="kotlin->kotlin", storage="memory", C=MiB, sender_host="obtuse")),
-            ("Tailscale\ngateway->obtuse", dict(suite="network_tailscale", pair="kotlin->kotlin", storage="memory", C=MiB, sender_host="gateway"))):
+            ("LAN\nobtuse→\ngateway", dict(suite="network_lan", pair="kotlin->kotlin", storage="memory", L=GiB, C=MiB, sender_host="obtuse")),
+            ("LAN\ngateway→\nobtuse", dict(suite="network_lan", pair="kotlin->kotlin", storage="memory", L=GiB, C=MiB, sender_host="gateway")),
+            ("Tailscale\nobtuse→\ngateway", dict(suite="network_tailscale", pair="kotlin->kotlin", storage="memory", C=MiB, sender_host="obtuse")),
+            ("Tailscale\ngateway→\nobtuse", dict(suite="network_tailscale", pair="kotlin->kotlin", storage="memory", C=MiB, sender_host="gateway"))):
         g = pick(groups, **kw)
         if g:
             rows.append((label, g[0]["goodput_med"], (g[0]["goodput_min"], g[0]["goodput_max"])))
@@ -379,8 +380,9 @@ def figures(groups):
         p = os.path.join(FIG, "fig6_local_vs_network.png")
         bar_chart(plt, p, "Kotlin->Kotlin goodput by path (C=1 MiB, memory storage)", [r[0] for r in rows], [r[1] for r in rows],
                   "goodput (MiB/s)", errs=[r[2] for r in rows], rotate=0,
-                  note="LAN = physical 1000BASE-T (ceiling 119.2 MiB/s of TCP payload at 1 Gbit/s). Tailscale direct path; "
-                       "see report for its Wi-Fi route on gateway. L = 1 GiB except Tailscale (256 MiB).")
+                  note="LAN = physical 1000BASE-T (TCP payload ceiling ~112 MiB/s, null adapter 111-112 MiB/s). Tailscale: direct "
+                       "WireGuard path over the same Ethernet NICs. Goodput includes the receiver's whole-object SHA-256 "
+                       "(7.9 s/GiB on gateway, 0.6 s/GiB on obtuse). L = 1 GiB except Tailscale (256 MiB).")
         made.append(p)
 
     # 7. network by chunk size and direction
@@ -396,11 +398,17 @@ def figures(groups):
         fig, ax = plt.subplots(figsize=(8.4, 4.6))
         cols = {"obtuse->gateway memory": COL["kotlin->kotlin"], "obtuse->gateway durable": COL["aux3"],
                 "gateway->obtuse memory": COL["aux2"], "gateway->obtuse durable": COL["aux1"]}
+        ends = []
         for name, pts in ser.items():
             pts = sorted(pts)
             ax.plot([q[0] for q in pts], [q[1] for q in pts], "-" if "memory" in name else "--", marker="o", color=cols[name],
                     label=name, markeredgecolor="white")
-            ax.annotate(name, pts[-1][:2], xytext=(6, 0), textcoords="offset points", fontsize=8.5, va="center")
+            ends.append([pts[-1][1], pts[-1][0], name])
+        ends.sort()
+        for k in range(1, len(ends)):  # keep end labels at least 6 MiB/s apart
+            ends[k][0] = max(ends[k][0], ends[k - 1][0] + 6)
+        for y, x, name in ends:
+            ax.annotate(name, (x, y), xytext=(6, 0), textcoords="offset points", fontsize=8.5, va="center")
         ax.axhline(1e9 / 8 * (1448 / 1538) / MiB, color=INK2, linewidth=1, linestyle=":")
         ax.annotate("1 GbE TCP payload ceiling (~112 MiB/s)", (16 * KiB, 1e9 / 8 * (1448 / 1538) / MiB), xytext=(0, 4),
                     textcoords="offset points", fontsize=8, color=INK2)
@@ -409,7 +417,7 @@ def figures(groups):
         ax.set_xticks(cs); ax.set_xticklabels([chunk_label(c) for c in cs], fontsize=7.5)
         ax.set_xlabel("chunk size C"); ax.set_ylabel("goodput (MiB/s)")
         ax.set_title("Kotlin->Kotlin over the physical LAN, by chunk size and direction", loc="left", fontsize=11)
-        ax.legend(fontsize=8.5, loc="lower right")
+        ax.legend(fontsize=8.5, loc="center left", bbox_to_anchor=(0.02, 0.72))
         fig.savefig(p); plt.close(fig)
         made.append(p)
 

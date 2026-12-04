@@ -1,0 +1,1143 @@
+[
+ {
+  "C": 256,
+  "budget": "tight",
+  "B": 292,
+  "valid": true,
+  "Ncap": 7,
+  "Lcap": 1792
+ },
+ {
+  "C": 256,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": true,
+  "Ncap": 2046,
+  "Lcap": 523776
+ },
+ {
+  "C": 256,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 8388096
+ },
+ {
+  "C": 256,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 33553920
+ },
+ {
+  "C": 256,
+  "L": 65536,
+  "budget": "min",
+  "B": 8256,
+  "N": 256,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 1136,
+  "recovery_manifest_bytes": 8256
+ },
+ {
+  "C": 256,
+  "L": 1048576,
+  "budget": "min",
+  "B": 131136,
+  "N": 4096,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 16496,
+  "recovery_manifest_bytes": 131136
+ },
+ {
+  "C": 256,
+  "L": 16777216,
+  "budget": "min",
+  "B": 2097216,
+  "N": 65536,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 262256,
+  "recovery_manifest_bytes": 2097216
+ },
+ {
+  "C": 256,
+  "L": 104857600,
+  "budget": "min",
+  "B": 13107264,
+  "N": 409600,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 1638512,
+  "recovery_manifest_bytes": 13107264
+ },
+ {
+  "C": 256,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 134217792,
+  "N": 4194304,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 16777328,
+  "recovery_manifest_bytes": 134217792
+ },
+ {
+  "C": 512,
+  "budget": "tight",
+  "B": 548,
+  "valid": true,
+  "Ncap": 15,
+  "Lcap": 7680
+ },
+ {
+  "C": 512,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": true,
+  "Ncap": 2046,
+  "Lcap": 1047552
+ },
+ {
+  "C": 512,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 16776192
+ },
+ {
+  "C": 512,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 67107840
+ },
+ {
+  "C": 512,
+  "L": 65536,
+  "budget": "min",
+  "B": 4160,
+  "N": 128,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 624,
+  "recovery_manifest_bytes": 4160
+ },
+ {
+  "C": 512,
+  "L": 1048576,
+  "budget": "min",
+  "B": 65600,
+  "N": 2048,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 8304,
+  "recovery_manifest_bytes": 65600
+ },
+ {
+  "C": 512,
+  "L": 16777216,
+  "budget": "min",
+  "B": 1048640,
+  "N": 32768,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 131184,
+  "recovery_manifest_bytes": 1048640
+ },
+ {
+  "C": 512,
+  "L": 104857600,
+  "budget": "min",
+  "B": 6553664,
+  "N": 204800,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 819312,
+  "recovery_manifest_bytes": 6553664
+ },
+ {
+  "C": 512,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 67108928,
+  "N": 2097152,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 8388720,
+  "recovery_manifest_bytes": 67108928
+ },
+ {
+  "C": 1024,
+  "budget": "tight",
+  "B": 1060,
+  "valid": true,
+  "Ncap": 31,
+  "Lcap": 31744
+ },
+ {
+  "C": 1024,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": true,
+  "Ncap": 2046,
+  "Lcap": 2095104
+ },
+ {
+  "C": 1024,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 33552384
+ },
+ {
+  "C": 1024,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 134215680
+ },
+ {
+  "C": 1024,
+  "L": 65536,
+  "budget": "min",
+  "B": 2112,
+  "N": 64,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 368,
+  "recovery_manifest_bytes": 2112
+ },
+ {
+  "C": 1024,
+  "L": 1048576,
+  "budget": "min",
+  "B": 32832,
+  "N": 1024,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 4208,
+  "recovery_manifest_bytes": 32832
+ },
+ {
+  "C": 1024,
+  "L": 16777216,
+  "budget": "min",
+  "B": 524352,
+  "N": 16384,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 65648,
+  "recovery_manifest_bytes": 524352
+ },
+ {
+  "C": 1024,
+  "L": 104857600,
+  "budget": "min",
+  "B": 3276864,
+  "N": 102400,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 409712,
+  "recovery_manifest_bytes": 3276864
+ },
+ {
+  "C": 1024,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 33554496,
+  "N": 1048576,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 4194416,
+  "recovery_manifest_bytes": 33554496
+ },
+ {
+  "C": 2048,
+  "budget": "tight",
+  "B": 2084,
+  "valid": true,
+  "Ncap": 63,
+  "Lcap": 129024
+ },
+ {
+  "C": 2048,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": true,
+  "Ncap": 2046,
+  "Lcap": 4190208
+ },
+ {
+  "C": 2048,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 67104768
+ },
+ {
+  "C": 2048,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 268431360
+ },
+ {
+  "C": 2048,
+  "L": 65536,
+  "budget": "min",
+  "B": 2084,
+  "N": 32,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 240,
+  "recovery_manifest_bytes": 1088
+ },
+ {
+  "C": 2048,
+  "L": 1048576,
+  "budget": "min",
+  "B": 16448,
+  "N": 512,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 2160,
+  "recovery_manifest_bytes": 16448
+ },
+ {
+  "C": 2048,
+  "L": 16777216,
+  "budget": "min",
+  "B": 262208,
+  "N": 8192,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 32880,
+  "recovery_manifest_bytes": 262208
+ },
+ {
+  "C": 2048,
+  "L": 104857600,
+  "budget": "min",
+  "B": 1638464,
+  "N": 51200,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 204912,
+  "recovery_manifest_bytes": 1638464
+ },
+ {
+  "C": 2048,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 16777280,
+  "N": 524288,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 2097264,
+  "recovery_manifest_bytes": 16777280
+ },
+ {
+  "C": 4096,
+  "budget": "tight",
+  "B": 4132,
+  "valid": true,
+  "Ncap": 127,
+  "Lcap": 520192
+ },
+ {
+  "C": 4096,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": true,
+  "Ncap": 2046,
+  "Lcap": 8380416
+ },
+ {
+  "C": 4096,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 134209536
+ },
+ {
+  "C": 4096,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 536862720
+ },
+ {
+  "C": 4096,
+  "L": 65536,
+  "budget": "min",
+  "B": 4132,
+  "N": 16,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 176,
+  "recovery_manifest_bytes": 576
+ },
+ {
+  "C": 4096,
+  "L": 1048576,
+  "budget": "min",
+  "B": 8256,
+  "N": 256,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 1136,
+  "recovery_manifest_bytes": 8256
+ },
+ {
+  "C": 4096,
+  "L": 16777216,
+  "budget": "min",
+  "B": 131136,
+  "N": 4096,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 16496,
+  "recovery_manifest_bytes": 131136
+ },
+ {
+  "C": 4096,
+  "L": 104857600,
+  "budget": "min",
+  "B": 819264,
+  "N": 25600,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 102512,
+  "recovery_manifest_bytes": 819264
+ },
+ {
+  "C": 4096,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 8388672,
+  "N": 262144,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 1048688,
+  "recovery_manifest_bytes": 8388672
+ },
+ {
+  "C": 8192,
+  "budget": "tight",
+  "B": 8228,
+  "valid": true,
+  "Ncap": 255,
+  "Lcap": 2088960
+ },
+ {
+  "C": 8192,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": true,
+  "Ncap": 2046,
+  "Lcap": 16760832
+ },
+ {
+  "C": 8192,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 268419072
+ },
+ {
+  "C": 8192,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 1073725440
+ },
+ {
+  "C": 8192,
+  "L": 65536,
+  "budget": "min",
+  "B": 8228,
+  "N": 8,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 144,
+  "recovery_manifest_bytes": 320
+ },
+ {
+  "C": 8192,
+  "L": 1048576,
+  "budget": "min",
+  "B": 8228,
+  "N": 128,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 624,
+  "recovery_manifest_bytes": 4160
+ },
+ {
+  "C": 8192,
+  "L": 16777216,
+  "budget": "min",
+  "B": 65600,
+  "N": 2048,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 8304,
+  "recovery_manifest_bytes": 65600
+ },
+ {
+  "C": 8192,
+  "L": 104857600,
+  "budget": "min",
+  "B": 409664,
+  "N": 12800,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 51312,
+  "recovery_manifest_bytes": 409664
+ },
+ {
+  "C": 8192,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 4194368,
+  "N": 131072,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 524400,
+  "recovery_manifest_bytes": 4194368
+ },
+ {
+  "C": 16384,
+  "budget": "tight",
+  "B": 16420,
+  "valid": true,
+  "Ncap": 511,
+  "Lcap": 8372224
+ },
+ {
+  "C": 16384,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": true,
+  "Ncap": 2046,
+  "Lcap": 33521664
+ },
+ {
+  "C": 16384,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 536838144
+ },
+ {
+  "C": 16384,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 2147450880
+ },
+ {
+  "C": 16384,
+  "L": 65536,
+  "budget": "min",
+  "B": 16420,
+  "N": 4,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 128,
+  "recovery_manifest_bytes": 192
+ },
+ {
+  "C": 16384,
+  "L": 1048576,
+  "budget": "min",
+  "B": 16420,
+  "N": 64,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 368,
+  "recovery_manifest_bytes": 2112
+ },
+ {
+  "C": 16384,
+  "L": 16777216,
+  "budget": "min",
+  "B": 32832,
+  "N": 1024,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 4208,
+  "recovery_manifest_bytes": 32832
+ },
+ {
+  "C": 16384,
+  "L": 104857600,
+  "budget": "min",
+  "B": 204864,
+  "N": 6400,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 25712,
+  "recovery_manifest_bytes": 204864
+ },
+ {
+  "C": 16384,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 2097216,
+  "N": 65536,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 262256,
+  "recovery_manifest_bytes": 2097216
+ },
+ {
+  "C": 32768,
+  "budget": "tight",
+  "B": 32804,
+  "valid": true,
+  "Ncap": 1023,
+  "Lcap": 33521664
+ },
+ {
+  "C": 32768,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": true,
+  "Ncap": 2046,
+  "Lcap": 67043328
+ },
+ {
+  "C": 32768,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 1073676288
+ },
+ {
+  "C": 32768,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 4294901760
+ },
+ {
+  "C": 32768,
+  "L": 65536,
+  "budget": "min",
+  "B": 32804,
+  "N": 2,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 120,
+  "recovery_manifest_bytes": 128
+ },
+ {
+  "C": 32768,
+  "L": 1048576,
+  "budget": "min",
+  "B": 32804,
+  "N": 32,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 240,
+  "recovery_manifest_bytes": 1088
+ },
+ {
+  "C": 32768,
+  "L": 16777216,
+  "budget": "min",
+  "B": 32804,
+  "N": 512,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 2160,
+  "recovery_manifest_bytes": 16448
+ },
+ {
+  "C": 32768,
+  "L": 104857600,
+  "budget": "min",
+  "B": 102464,
+  "N": 3200,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 12912,
+  "recovery_manifest_bytes": 102464
+ },
+ {
+  "C": 32768,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 1048640,
+  "N": 32768,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 131184,
+  "recovery_manifest_bytes": 1048640
+ },
+ {
+  "C": 65536,
+  "budget": "tight",
+  "B": 65572,
+  "valid": true,
+  "Ncap": 2047,
+  "Lcap": 134152192
+ },
+ {
+  "C": 65536,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": false,
+  "reason": "C > B-36"
+ },
+ {
+  "C": 65536,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 2147352576
+ },
+ {
+  "C": 65536,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 8589803520
+ },
+ {
+  "C": 65536,
+  "L": 65536,
+  "budget": "min",
+  "B": 65572,
+  "N": 1,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 116,
+  "recovery_manifest_bytes": 96
+ },
+ {
+  "C": 65536,
+  "L": 1048576,
+  "budget": "min",
+  "B": 65572,
+  "N": 16,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 176,
+  "recovery_manifest_bytes": 576
+ },
+ {
+  "C": 65536,
+  "L": 16777216,
+  "budget": "min",
+  "B": 65572,
+  "N": 256,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 1136,
+  "recovery_manifest_bytes": 8256
+ },
+ {
+  "C": 65536,
+  "L": 104857600,
+  "budget": "min",
+  "B": 65572,
+  "N": 1600,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 6512,
+  "recovery_manifest_bytes": 51264
+ },
+ {
+  "C": 65536,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 524352,
+  "N": 16384,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 65648,
+  "recovery_manifest_bytes": 524352
+ },
+ {
+  "C": 131072,
+  "budget": "tight",
+  "B": 131108,
+  "valid": true,
+  "Ncap": 4095,
+  "Lcap": 536739840
+ },
+ {
+  "C": 131072,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": false,
+  "reason": "C > B-36"
+ },
+ {
+  "C": 131072,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 4294705152
+ },
+ {
+  "C": 131072,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 17179607040
+ },
+ {
+  "C": 131072,
+  "L": 65536,
+  "budget": "min",
+  "B": 131108,
+  "N": 1,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 116,
+  "recovery_manifest_bytes": 96
+ },
+ {
+  "C": 131072,
+  "L": 1048576,
+  "budget": "min",
+  "B": 131108,
+  "N": 8,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 144,
+  "recovery_manifest_bytes": 320
+ },
+ {
+  "C": 131072,
+  "L": 16777216,
+  "budget": "min",
+  "B": 131108,
+  "N": 128,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 624,
+  "recovery_manifest_bytes": 4160
+ },
+ {
+  "C": 131072,
+  "L": 104857600,
+  "budget": "min",
+  "B": 131108,
+  "N": 800,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 3312,
+  "recovery_manifest_bytes": 25664
+ },
+ {
+  "C": 131072,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 262208,
+  "N": 8192,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 32880,
+  "recovery_manifest_bytes": 262208
+ },
+ {
+  "C": 183893,
+  "budget": "tight",
+  "B": 183929,
+  "valid": true,
+  "Ncap": 5745,
+  "Lcap": 1056465285
+ },
+ {
+  "C": 183893,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": false,
+  "reason": "C > B-36"
+ },
+ {
+  "C": 183893,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 6025438038
+ },
+ {
+  "C": 183893,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 24102855510
+ },
+ {
+  "C": 183893,
+  "L": 65536,
+  "budget": "min",
+  "B": 183929,
+  "N": 1,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 116,
+  "recovery_manifest_bytes": 96
+ },
+ {
+  "C": 183893,
+  "L": 1048576,
+  "budget": "min",
+  "B": 183929,
+  "N": 6,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 136,
+  "recovery_manifest_bytes": 256
+ },
+ {
+  "C": 183893,
+  "L": 16777216,
+  "budget": "min",
+  "B": 183929,
+  "N": 92,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 480,
+  "recovery_manifest_bytes": 3008
+ },
+ {
+  "C": 183893,
+  "L": 104857600,
+  "budget": "min",
+  "B": 183929,
+  "N": 571,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 2396,
+  "recovery_manifest_bytes": 18336
+ },
+ {
+  "C": 183893,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 186912,
+  "N": 5839,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 23468,
+  "recovery_manifest_bytes": 186912
+ },
+ {
+  "C": 196007,
+  "budget": "tight",
+  "B": 196043,
+  "valid": true,
+  "Ncap": 6124,
+  "Lcap": 1200346868
+ },
+ {
+  "C": 196007,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": false,
+  "reason": "C > B-36"
+ },
+ {
+  "C": 196007,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 6422365362
+ },
+ {
+  "C": 196007,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 25690637490
+ },
+ {
+  "C": 196007,
+  "L": 65536,
+  "budget": "min",
+  "B": 196043,
+  "N": 1,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 116,
+  "recovery_manifest_bytes": 96
+ },
+ {
+  "C": 196007,
+  "L": 1048576,
+  "budget": "min",
+  "B": 196043,
+  "N": 6,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 136,
+  "recovery_manifest_bytes": 256
+ },
+ {
+  "C": 196007,
+  "L": 16777216,
+  "budget": "min",
+  "B": 196043,
+  "N": 86,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 456,
+  "recovery_manifest_bytes": 2816
+ },
+ {
+  "C": 196007,
+  "L": 104857600,
+  "budget": "min",
+  "B": 196043,
+  "N": 535,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 2252,
+  "recovery_manifest_bytes": 17184
+ },
+ {
+  "C": 196007,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 196043,
+  "N": 5479,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 22028,
+  "recovery_manifest_bytes": 175392
+ },
+ {
+  "C": 262144,
+  "budget": "tight",
+  "B": 262180,
+  "valid": true,
+  "Ncap": 8191,
+  "Lcap": 2147221504
+ },
+ {
+  "C": 262144,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": false,
+  "reason": "C > B-36"
+ },
+ {
+  "C": 262144,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": true,
+  "Ncap": 32766,
+  "Lcap": 8589410304
+ },
+ {
+  "C": 262144,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 34359214080
+ },
+ {
+  "C": 262144,
+  "L": 65536,
+  "budget": "min",
+  "B": 262180,
+  "N": 1,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 116,
+  "recovery_manifest_bytes": 96
+ },
+ {
+  "C": 262144,
+  "L": 1048576,
+  "budget": "min",
+  "B": 262180,
+  "N": 4,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 128,
+  "recovery_manifest_bytes": 192
+ },
+ {
+  "C": 262144,
+  "L": 16777216,
+  "budget": "min",
+  "B": 262180,
+  "N": 64,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 368,
+  "recovery_manifest_bytes": 2112
+ },
+ {
+  "C": 262144,
+  "L": 104857600,
+  "budget": "min",
+  "B": 262180,
+  "N": 400,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 1712,
+  "recovery_manifest_bytes": 12864
+ },
+ {
+  "C": 262144,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 262180,
+  "N": 4096,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 16496,
+  "recovery_manifest_bytes": 131136
+ },
+ {
+  "C": 1048576,
+  "budget": "tight",
+  "B": 1048612,
+  "valid": true,
+  "Ncap": 32767,
+  "Lcap": 34358689792
+ },
+ {
+  "C": 1048576,
+  "budget": "B=64KiB",
+  "B": 65536,
+  "valid": false,
+  "reason": "C > B-36"
+ },
+ {
+  "C": 1048576,
+  "budget": "B=1MiB",
+  "B": 1048576,
+  "valid": false,
+  "reason": "C > B-36"
+ },
+ {
+  "C": 1048576,
+  "budget": "B=4MiB",
+  "B": 4194304,
+  "valid": true,
+  "Ncap": 131070,
+  "Lcap": 137436856320
+ },
+ {
+  "C": 1048576,
+  "L": 65536,
+  "budget": "min",
+  "B": 1048612,
+  "N": 1,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 116,
+  "recovery_manifest_bytes": 96
+ },
+ {
+  "C": 1048576,
+  "L": 1048576,
+  "budget": "min",
+  "B": 1048612,
+  "N": 1,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 116,
+  "recovery_manifest_bytes": 96
+ },
+ {
+  "C": 1048576,
+  "L": 16777216,
+  "budget": "min",
+  "B": 1048612,
+  "N": 16,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 176,
+  "recovery_manifest_bytes": 576
+ },
+ {
+  "C": 1048576,
+  "L": 104857600,
+  "budget": "min",
+  "B": 1048612,
+  "N": 100,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 512,
+  "recovery_manifest_bytes": 3264
+ },
+ {
+  "C": 1048576,
+  "L": 1073741824,
+  "budget": "min",
+  "B": 1048612,
+  "N": 1024,
+  "overhead_per_data_frame": 36,
+  "manifest_bytes": 4208,
+  "recovery_manifest_bytes": 32832
+ }
+]

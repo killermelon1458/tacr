@@ -347,6 +347,19 @@ def run_receiver(a, link, stats_tx, stats_rx):
 # Sender waits for one request record, then sends N records of size C+36 (DATA-sized) and
 # waits for one final record. The receiver sends the request, counts N records, replies.
 
+def take_one(link):
+    """Wait for one record and leave any that follow (e.g. the peer's barrier record) queued."""
+    while True:
+        got = link.take(0.05)
+        if got:
+            if len(got) > 1:
+                with link.cv:
+                    link.q.extendleft(reversed(got[1:]))
+            return got[0]
+        if link.eof:
+            raise RuntimeError("eof")
+
+
 def run_null(a, link, stats_tx, stats_rx):
     n = common.chunk_count(a.length, a.chunk)
     sizes = [min(a.chunk, a.length - i * a.chunk) + 36 for i in (0, n - 1)] if n else []
@@ -356,9 +369,7 @@ def run_null(a, link, stats_tx, stats_rx):
     m = {}
     cpu0 = common.proc_cpu()
     if a.role == "sender":
-        while not link.take(0.05):
-            if link.eof:
-                raise RuntimeError("eof")
+        take_one(link)
         t0 = T()
         for i in range(n):
             f = full if i < n - 1 else last
@@ -366,9 +377,7 @@ def run_null(a, link, stats_tx, stats_rx):
             stats_tx.bytes += len(f)
             link.queue(f)
         link.flush()
-        while not link.take(0.05):
-            if link.eof:
-                raise RuntimeError("eof")
+        take_one(link)
         m["first_to_last"] = T() - t0
     else:
         link.queue(b"TACR\x01\x04req")
