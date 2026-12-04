@@ -34,8 +34,8 @@ class Host:
         return f"{self.root}/work"
 
     def argv(self, impl, args):
-        if impl == "python":
-            cmd = [f"{self.root}/venv/bin/python", f"{self.bench}/python/bench.py", *args]
+        if impl == "python":  # TACRBENCH_VENV selects another venv under root (e.g. one with a newer tacr)
+            cmd = [f"{self.root}/{os.environ.get('TACRBENCH_VENV', 'venv')}/bin/python", f"{self.bench}/python/bench.py", *args]
         elif impl == "kotlin":
             cmd = ["java", f"-Xmx{self.java_heap}", "-cp", f"{self.bench}/kotlin/build/install/tacr-bench/lib/*",
                    "tacrbench.MainKt", *args]

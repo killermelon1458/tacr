@@ -117,8 +117,9 @@ Draft 1 is preserved at commit `798a369fd203060de32c22303a936020a930b6ca`.
 - **Android is not verified** on any device or emulator; macOS and Windows are
   not tested (the Kotlin file store needs POSIX rename semantics).
 - No real application or network transport integration has been qualified yet.
-- Python throughput is about 2–4 MiB/s (pure-Python CRC-32C, not optimized);
-  see [Performance](#performance).
+- Published Python `0.1.0a2` throughput is about 2–4 MiB/s (pure-Python
+  CRC-32C). The development tree adds an optional native CRC-32C backend
+  (`pip install "tacr[accelerated]"`); see [Performance](#performance).
 
 ## Performance
 
@@ -141,6 +142,12 @@ measurements in [`benchmarks/results/`](benchmarks/results/) and the tooling
 and reproduction steps in [`benchmarks/README.md`](benchmarks/README.md).
 These are measurements of particular builds on particular machines, not
 qualification evidence.
+
+**Development tree (unreleased `0.1.0a3.dev0`).** With the optional native
+CRC-32C backend, Python reaches 500–620 MiB/s in memory on one host, 98.5 MiB/s
+over the 1 GbE LAN, and 2.5–8× its previous durable rate; the published Kotlin
+alpha.2 jar is unchanged. See
+[`benchmarks/CRC32C_REPORT.md`](benchmarks/CRC32C_REPORT.md).
 
 ## How this project was developed
 

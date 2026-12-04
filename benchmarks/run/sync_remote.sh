@@ -3,7 +3,7 @@
 # The remote layout is ~/tacr-bench/repo/benchmarks; results stay local to each host until collected.
 set -eu
 REMOTE=${1:-gateway}
-HERE=$(cd "$(dirname "$0")/.." && pwd)
+HERE=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 ssh -o BatchMode=yes "$REMOTE" 'mkdir -p ~/tacr-bench/repo/benchmarks/kotlin/build'
 rsync -a --delete --exclude build --exclude .gradle --exclude .kotlin --exclude results --exclude __pycache__ \
   "$HERE/" "$REMOTE:tacr-bench/repo/benchmarks/"

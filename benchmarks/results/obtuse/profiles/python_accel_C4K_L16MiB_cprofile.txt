@@ -1,0 +1,27 @@
+# Python (0.1.0a3.dev0 + google-crc32c) inproc --length 16777216 --chunk 4096 --budget 131136 --storage memory, cProfile, 1 rep
+Thu Dec  3 22:34:13 2026    /tmp/claude-1000/s/326980504430/scratchpad/prof/python_accel_C4K_L16MiB_cprofile.prof
+
+         801928 function calls (800613 primitive calls) in 0.452 seconds
+
+   Ordered by: internal time
+   List reduced from 1240 to 16 due to restriction <16>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     4398    0.026    0.000    0.026    0.000 {method 'update' of '_hashlib.HASH' objects}
+     4104    0.020    0.000    0.095    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/engine.py:613(_pull)
+     4101    0.018    0.000    0.037    0.000 /usr/lib/python3.12/dataclasses.py:1533(replace)
+    28672    0.015    0.000    0.027    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/chunks.py:27(span)
+     4099    0.014    0.000    0.120    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/engine.py:397(_receive_known)
+     4101    0.014    0.000    0.029    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/wire.py:133(decode)
+    12574    0.013    0.000    0.374    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/engine.py:110(call)
+       90    0.012    0.000    0.012    0.000 {method 'read' of '_io.BufferedReader' objects}
+115529/115389    0.012    0.000    0.012    0.000 {built-in method builtins.len}
+     4100    0.011    0.000    0.167    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/engine.py:374(receive)
+     4100    0.011    0.000    0.026    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/wire.py:164(_encode)
+    28696    0.010    0.000    0.010    0.000 {built-in method google_crc32c._crc32c.extend}
+    28686    0.009    0.000    0.025    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/integrity.py:154(crc32c)
+     8192    0.009    0.000    0.052    0.000 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/engine.py:608(_source_chunk)
+        1    0.009    0.009    0.009    0.009 ~/tacr-bench/venv-accel/lib/python3.12/site-packages/tacr/storage.py:88(__init__)
+    33361    0.009    0.000    0.009    0.000 {built-in method builtins.min}
+
+

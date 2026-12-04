@@ -183,9 +183,15 @@ def now() -> float:
 
 
 def host_info() -> dict:
-    return {"hostname": socket.gethostname(), "python": sys.version.split()[0],
+    info = {"hostname": socket.gethostname(), "python": sys.version.split()[0],
             "implementation": platform.python_implementation(), "machine": platform.machine(),
             "kernel": platform.release(), "cpus": os.cpu_count()}
+    try:  # tacr >= 0.1.0a3.dev0 reports its CRC-32C backend; 0.1.0a2 has only the built-in one
+        import tacr.integrity as integrity
+        info["tacr_crc32c_backend"] = getattr(integrity, "crc32c_backend", lambda: "python (0.1.0a2)")()
+    except ImportError:
+        pass
+    return info
 
 
 def emit(path: str | None, record: dict) -> None:

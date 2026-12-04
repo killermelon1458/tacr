@@ -1,0 +1,25 @@
+# Python (0.1.0a3.dev0 + google-crc32c) inproc --length 16777216 --chunk 183893 --budget 183929 --storage durable, cProfile, 1 rep
+Thu Dec  3 22:34:01 2026    /tmp/claude-1000/s/326980504430/scratchpad/prof/python_accel_durable_C183893_L16MiB_cprofile.prof
+
+         114253 function calls (112933 primitive calls) in 2.758 seconds
+
+   Ordered by: internal time
+   List reduced from 1299 to 14 due to restriction <14>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      193    1.798    0.009    1.798    0.009 {method 'commit' of 'sqlite3.Connection' objects}
+      272    0.515    0.002    0.515    0.002 {method 'read' of 'sqlite3.Blob' objects}
+       92    0.225    0.002    0.225    0.002 {method 'write' of 'sqlite3.Blob' objects}
+     1323    0.053    0.000    0.053    0.000 {method 'execute' of 'sqlite3.Connection' objects}
+     4651    0.027    0.000    0.027    0.000 {method 'update' of '_hashlib.HASH' objects}
+       80    0.006    0.000    0.006    0.000 {built-in method marshal.loads}
+      184    0.005    0.000    0.005    0.000 {method 'read' of '_io.FileIO' objects}
+    140/1    0.005    0.000    2.760    2.760 {built-in method builtins.exec}
+      668    0.004    0.000    0.004    0.000 {built-in method google_crc32c._crc32c.extend}
+      982    0.003    0.000    0.004    0.000 {built-in method posix.stat}
+      364    0.003    0.000    0.003    0.000 {method 'blobopen' of 'sqlite3.Connection' objects}
+        4    0.003    0.001    0.003    0.001 {built-in method posix.unlink}
+       96    0.003    0.000    0.003    0.000 {method 'join' of 'bytes' objects}
+     1008    0.003    0.000    0.003    0.000 {method 'fetchone' of 'sqlite3.Cursor' objects}
+
+

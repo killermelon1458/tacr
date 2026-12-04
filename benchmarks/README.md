@@ -17,6 +17,7 @@ The findings are in [REPORT.md](REPORT.md).
 | `tools/gateway_install_deps.sh` | Optional `sudo` script for permanent dev/bench dependencies on the second machine |
 | `results/` | Raw machine-readable results (`*.jsonl`), logs, storage baselines, network baselines; system-monitor traces as `results/network/sysmon-*.jsonl.gz` |
 | `report/analyze.py` | Builds `report/summary.json`, `report/tables.md`, `report/figures/*.png` |
+| `tools/crc32c_bench.py`, `run/suite_crc32c.py`, `report/analyze_crc32c.py` | CRC-32C backend microbenchmark, focused before/after suite, and its analysis ([CRC32C_REPORT.md](CRC32C_REPORT.md)) |
 
 ## Artifacts under test
 
@@ -50,6 +51,10 @@ the benchmark resolves the published jar.
 Host names, SSH aliases, data directories and LAN/Tailscale addresses for the two-machine suite are set at the top
 of `run/orchestrate.py` and `run/suite_network.py` (`TACRBENCH_LAN_*` and `TACRBENCH_TS_*` environment variables
 override the addresses). Adjust them for your machines.
+
+`TACRBENCH_VENV` (default `venv`) selects the Python environment under `~/tacr-bench` that `run/orchestrate.py`
+launches; `run/suite_crc32c.py` uses `venv` (published 0.1.0a2) and `venv-accel` (a later tacr build plus
+google-crc32c) back to back. Python records include `host.tacr_crc32c_backend`.
 
 Objects are deterministic (`python/tacrbench/common.py`: SplitMix64 base block of 1,048,583 bytes, tiled),
 generated once per size into `~/tacr-bench/data/objects/` with an SHA-256 sidecar. Work directories under
@@ -113,10 +118,14 @@ generator's digest. The orchestrator refuses to record a two-process run that fa
 * Removed after the runs: `~/tacr-bench/data` (test objects, 1.3 GB), `~/tacr-bench/work`, `~/tacr-bench/run`
   (sysmon logs, copied into `results/network/` first). No listener, service, firewall, SSH or Tailscale setting
   was changed; every listener bound one LAN or Tailscale address, accepted one connection and exited.
+* CRC-32C work (December 2026): `~/tacr-bench/venv-accel` (venv with unpacked wheels: tacr 0.1.0a3.dev0,
+  google-crc32c 1.9.1, crc32c 2.9.post0 and typing_extensions for the comparison), `~/tacr-bench/wheels` (those
+  wheels) and `~/tacr-bench/accel-src` (microbenchmark copy). Removed after the runs; see below.
 * Remaining footprint 4.3 MB; remove with `rm -rf ~/tacr-bench` on gateway when no longer needed.
 * `tools/gateway_install_deps.sh` is an optional, owner-run `sudo` script that installs permanent development and
   benchmarking packages (JDK 21, Python venv/pip, iperf3 with its daemon disabled, ethtool, sysstat, fio, strace,
   perf, …). It was **not** run by the agent.
 
 **obtuse** (primary machine): `~/tacr-bench/` holds the venv (16 MB), generated test objects (`data/`, 1.5 GB,
-regenerable) and suite stdout logs (`run/`). Remove with `rm -rf ~/tacr-bench` when no longer needed.
+regenerable) and suite stdout logs (`run/`), plus `venv-accel` (tacr 0.1.0a3.dev0 and google-crc32c, for the CRC-32C
+suite). Remove with `rm -rf ~/tacr-bench` when no longer needed.
