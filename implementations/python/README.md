@@ -4,7 +4,8 @@ This library implements TACR V1 Draft 2 as reviewed at
 `0afdc1ff9bf2928e71a0708ace9517a31080f35f`, and conforms to the text-only
 M6 clarifications in `cbd975a`. The application supplies message
 delivery, routing, admission, scheduling, deadlines and any security it
-requires. The package has no third-party runtime dependencies.
+requires. The package has no required third-party runtime dependencies;
+an optional native [CRC-32C backend](#crc-32c-backends) is used when installed.
 
 The supported Python range is CPython 3.11 and later in the 3.x series.
 Independent qualification ran on CPython 3.12.3. The SQLite adapter
@@ -18,7 +19,7 @@ x86-64 Linux only.
 Library version `0.1.0a2` (PEP 440 form of `0.1.0-alpha.2`) implements the
 TACR V1 Draft 2 wire protocol. The library version is independent of the
 wire version, and the wire specification is not frozen. There are no
-third-party runtime dependencies.
+required third-party runtime dependencies.
 
 ```sh
 python3 -m pip install tacr-0.1.0a2-py3-none-any.whl   # from a local wheel
@@ -41,6 +42,51 @@ SOURCE_DATE_EPOCH=1796342400 python3 -c \
 The test suite reads the normative fixtures from `spec/v1` in the repository
 and is not runnable from the sdist alone:
 `PYTHONPATH=implementations/python python3 -m unittest discover -s implementations/python/tests`.
+
+The development tree is version `0.1.0a3.dev0`. It is unreleased and differs
+from `0.1.0a2` only by the optional CRC-32C backend described below.
+
+## CRC-32C backends
+
+The pure-Python CRC-32C (6–8 MiB/s on the benchmark hosts) is the dominant cost of Python
+transfers. An optional native backend is used automatically when it is
+installed; TACR itself still has no required third-party dependency.
+
+```sh
+python3 -m pip install "./implementations/python[accelerated]"   # adds google-crc32c (Apache-2.0)
+```
+
+| Backend | Source | Measured `crc32c()` throughput (64 KiB buffers) |
+| --- | --- | --- |
+| `python` | Built in; always available | 8.2 MiB/s (Ryzen 7 3800XT), 5.9 MiB/s (i5-2500S) |
+| `google-crc32c` | C extension of [google-crc32c](https://pypi.org/project/google-crc32c/): SSE4.2 on x86-64 (runtime-detected, with a native portable fallback); upstream also uses ARMv8 CRC instructions on aarch64 (not tested here) | 28 GiB/s (Ryzen 7 3800XT), 22 GiB/s (i5-2500S) |
+
+Selection rules:
+
+- **Automatic (default).** `google-crc32c` is used when its C extension
+  loads and passes a known-answer self-test, otherwise `python`. If
+  google-crc32c is installed but degraded to its own pure-Python code, TACR
+  treats it as unavailable.
+- **Explicit.** Set `TACR_CRC32C_BACKEND=python`, `google-crc32c` or `auto`
+  before importing `tacr`, or call
+  `tacr.integrity.set_crc32c_backend(name)`. An explicitly requested backend
+  that is unavailable raises `ImportError` instead of falling back.
+- **Observable.** `tacr.integrity.crc32c_backend()` returns the active
+  backend and `available_crc32c_backends()` lists the usable ones.
+
+Both backends compute CRC-32C (Castagnoli), never ordinary CRC-32, and give
+identical results, including incremental use, empty input, every 32-bit
+starting value and the deliberate collision fixture. The choice affects only
+speed: wire bytes, manifests, validation and durability are unchanged, and
+peers need not use the same backend. To qualify both, run the suite once per
+backend with the extra installed:
+
+```sh
+for b in python google-crc32c; do
+  TACR_CRC32C_BACKEND=$b TACR_REQUIRE_CRC32C_BACKENDS=google-crc32c \
+    PYTHONPATH=implementations/python python3 -m unittest discover -s implementations/python/tests
+done
+```
 
 ## Application API
 

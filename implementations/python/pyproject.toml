@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tacr"
-version = "0.1.0a2"
+version = "0.1.0a3.dev0"
 description = "Native Python implementation of TACR V1 (Draft 2 wire protocol; specification not frozen)"
 requires-python = ">=3.11,<4"
 readme = "README.md"
@@ -19,6 +19,10 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
     "Operating System :: POSIX :: Linux",
 ]
+
+[project.optional-dependencies]
+# Optional native CRC-32C backend (Apache-2.0). TACR works without it; see README "CRC-32C backends".
+accelerated = ["google-crc32c>=1.5"]
 
 [tool.setuptools]
 packages = ["tacr"]
