@@ -103,6 +103,7 @@ Python and Kotlin calls side by side. Runnable examples:
 | Cross-language interoperability harness and M6 qualification | [implementations/interop](implementations/interop/README.md), [QUALIFICATION](implementations/interop/QUALIFICATION.md), raw logs and traces in [evidence](implementations/interop/evidence/) |
 | Per-implementation qualification | [Python](implementations/python/QUALIFICATION.md), [Kotlin](implementations/kotlin/QUALIFICATION.md) |
 | Release reports | [0.1.0-alpha.2 publication readiness](docs/RELEASE_0.1.0-alpha.2.md), [0.1.0-alpha.1 release readiness](docs/RELEASE_0.1.0-alpha.1.md) |
+| Proposed V1 Draft 3 for large files (under review, **not implemented**) | [docs/proposals/v1-draft-3](docs/proposals/v1-draft-3/README.md) |
 | Design decisions and the audit finding register | [decisions](decisions/) |
 | Historical reviews (AI-assisted independent technical reviews, not third-party certification) | [audits](audits/README.md) |
 | Implementation history | [implementations/README.md](implementations/README.md), [docs/history](docs/history/) |

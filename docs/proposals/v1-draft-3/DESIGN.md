@@ -1,0 +1,184 @@
+# Draft 3 design: reasons, alternatives and costs
+
+> **PROPOSED DRAFT 3. NOT APPROVED FOR IMPLEMENTATION.** Supports [PROTOCOL.md](PROTOCOL.md).
+
+## 1. What limits Draft 2
+
+Three messages must each hold something for every chunk: the CRC-32C list (4 octets per chunk), the SHA-256 recovery
+list (32 octets) and the request bitmap (1 bit). The recovery list binds first. Draft 3 splits all three, so no
+message grows with the object.
+
+## 2. What the hashes do and do not protect
+
+| Situation | What protects the transfer | Result |
+|---|---|---|
+| Accidental corruption in transit | Frame CRC-32C, then the page's root check or the chunk's CRC-32C | Item dropped and requested again |
+| Page mixed up, stale or from another transfer | Root check at that exact index | Rejected, unless its content is identical |
+| Sender's list disagrees with its own root | Root check | Pages never verify; the transfer stops making progress and the application's deadline ends it |
+| Sender's list is consistent but wrong for the data | Sender's CRC check before each DATA; whole-object SHA-256 at the receiver | Explicit failure, never false success |
+| Attacker can alter messages; offer not authenticated | **Nothing in TACR** | Attacker can substitute the whole object. The application must authenticate the channel |
+| Attacker can alter messages; application authenticates M separately | Offer, CRC-32C pages and final SHA-256 are bound to M | Wrong output is never verified, but the attacker can still block the transfer |
+
+Two limits matter in the last row:
+
+- CRC-32C is not cryptographic. A committed CRC-32C page proves which *checksums* were offered. It does not prove
+  that a chunk is genuine, because chunks with a chosen CRC-32C are easy to forge. The whole-object SHA-256 decides.
+- The recovery root arrives later and is not part of M. A forged one can cause failure but not false success.
+
+This is why payload can safely move before the whole manifest arrives. A page is accepted only if the root in the
+accepted offer commits to it, a chunk only if its page is accepted, and output only if the whole object matches.
+
+## 3. Alternatives considered
+
+### 3.1 Tying pages to the offer
+
+| Option | For | Against | Verdict |
+|---|---|---|---|
+| **Merkle root, each page carries its proof** | Constant-size offer. Any page verifies alone, in any order. No extra states | Proof overhead: 32 octets × log2(P) per page | **Chosen** |
+| Tag per page over (M, index, entries) | Smallest and simplest | Anyone, including a faulty sender, can compute it. It does not show the page belongs to the offered list | Rejected: does not meet the membership requirement |
+| One hash over the whole list | Constant size, no proofs | Nothing is proven until every page has arrived, and a mismatch does not identify the bad page | Rejected: blocks incremental use |
+| Offer lists every page digest | No proofs | Capped again by B: about 509 MB at 4 KiB, and 64 MB once recovery is included | Rejected: keeps an artificial cap |
+| Hash chain, each page naming the next | 32 octets per page | Strictly in order; one lost page stalls the rest, and pages cannot be fetched in parallel | Rejected |
+| Multi-level index pages | Lowest overhead at small B: about 0.47 GB rather than 1.45 GB of CRC-32C pages for 100 GiB at 1 KiB | Receiver must fetch and track each level before the next. One more round trip per level | Rejected: more states to save about 1 % of the object |
+
+The chosen tree uses the RFC 9162 shape, a published construction, and only SHA-256. It adds no dependency.
+
+### 3.2 Inline or always paged
+
+| | Inline when it fits (chosen) | Always paged |
+|---|---|---|
+| Small transfer | Offer, request, data | One more round trip and an extra message |
+| Code | Two body forms, one rule to choose | One form |
+| 64 KiB messages | Inline up to 16,356 chunks, about 1.07 GB | Always at least one page |
+
+One extra round trip is minor on a LAN but not on a store-and-forward relay. The second form is a single branch in the
+codec: after parsing, both supply entries through the same interface. The sender gets no choice of form, so there is
+one valid encoding and nothing extra to negotiate or test.
+
+### 3.3 Requests
+
+| Option | Verdict |
+|---|---|
+| **Start position plus bitmap** | **Chosen.** One form covers one chunk, scattered holes and dense runs |
+| Start and count ranges | Smaller for dense runs, but scattered loss needs many ranges, so a bitmap would still be needed |
+| Fixed numbered windows | Saves a few octets, but fixes the window size and makes splitting work between transports awkward |
+
+Chunk and page requests share one message with a target octet, so there is one codec, one validator and one pending-set
+mechanism. Draft 3 adds a single message type in total.
+
+### 3.4 Field widths
+
+Chunk indexes widen from u32 to u64. This costs 4 octets per DATA message: 0.4 % at 1 KiB and 0.006 % at 64 KiB. Keeping u32 would cap
+objects at 4.2 TB with 1 KiB messages and 281 TB with 64 KiB. The owner asked for no avoidable cap, and a single index
+type is also simpler. B and C stay u32: a 4 GiB message is already far beyond practical use.
+
+### 3.5 When the recovery list is committed
+
+Draft 2 deliberately computes chunk SHA-256 values only if recovery is needed (decision 0001). This proposal keeps
+that. The alternative is to put the recovery root in every MANIFEST:
+
+| | Delayed root (proposed) | Root in every offer |
+|---|---|---|
+| Normal transfer | No extra work | Sender hashes the object twice, in the same disk pass |
+| Messages | 9 types | 7: REQUEST_RECOVERY and RECOVERY_MANIFEST disappear |
+| States | WAIT_RECOVERY and RECOVERY_CONFLICT remain | Both disappear |
+| Recovery | Sender rereads the whole object first | Sender rereads only the chunks behind requested pages |
+| Binding | Recovery list tied to M by a tag | Recovery list committed by M itself |
+
+The extra hashing measured on Obtuse (Ryzen 7 3800XT, OpenSSL, one core, 256 MiB in memory) is 0.49–0.54 s per GiB for
+chunks of 64 KiB and up, 0.70 at 4 KiB and 1.14 at 1 KiB. Whole-object hashing costs 0.53 on the same machine. The
+Gateway host has no SHA instructions; the published benchmarks put its whole-object SHA-256 at 3.6 s per GiB in Python and
+8.0 s in Kotlin, so preparing 100 GiB there would take roughly 6 to 13 minutes longer. **Recommendation: keep the delayed root.** The
+simplification is real, but every transfer on every phone would pay for a case that should almost never happen. This
+is the one structural choice that is much cheaper to change now than after implementation.
+
+## 4. Conflicts found in existing requirements
+
+| Conflict | Resolution |
+|---|---|
+| AGENTS.md section 6 required each manifest to fit one message, and section 7 deferred pagination | Changed by the owner's 2026-12-29 approval; see [decision 0003](../../../decisions/0003-draft3-paged-lists-and-windowed-requests.md) |
+| Draft 2 restore rechecks chunks against the CRC-32C list, which may no longer be held | New restore table, PROTOCOL.md section 6.4 |
+| Draft 2 repair needs both the SHA-256 and the CRC-32C entry | SHA-256 alone decides in REPAIR |
+| Separate scan and repair phases would need the whole recovery list, or a second download of it | Phases merged; pages are checked one at a time |
+| The persistence proposal flushes a batch before every request. With small rolling windows that means a flush per window, which cancels most of the benefit of batching | Not needed: a chunk awaiting its flush is already excluded from requests. That proposal should be amended before it is approved |
+
+## 5. Costs
+
+KB, MB and GB are powers of ten. Regenerate with `tools/check_layout.py --tables`.
+
+### 5.1 Largest object
+
+| B | Largest C | Draft 2 cap (C = B−36) | Draft 3 cap | What binds |
+|---:|---:|---:|---:|---|
+| 255 | 215 | 1.09 KB | 6.88 KB | recovery page proof depth |
+| 512 | 472 | 6.66 KB | 3.87 MB | recovery page proof depth |
+| 1,024 | 984 | 29.6 KB | 528 GB | recovery page proof depth |
+| 4,096 | 4,056 | 512 KB | 2.31 EB | 2^61−1 length bound |
+| 65,536 | 65,496 | 134 MB | 2.31 EB | 2^61−1 length bound |
+| 183,929 | 183,889 | 1.06 GB | 2.31 EB | 2^61−1 length bound |
+| 1,048,576 | 1,048,536 | 34.4 GB | 2.31 EB | 2^61−1 length bound |
+
+2.31 EB is `2^61 − 1` octets. These are limits of the message format, not claims that such transfers have been
+tested or are practical. At 1 KiB the limit comes from the proof leaving room for only one or two SHA-256 entries per
+page. With C = B − 40, message size stops limiting the object at B = 1,705.
+
+### 5.2 Metadata
+
+C = B − 40. "Pages × entries (d)" describes a paged list. Percentages are of the object size.
+
+| Object | B | N | CRC-32C list (form, pages, wire) | SHA-256 list (form, pages, wire) | DATA framing | Chunk-request frames | V bitmap |
+|---|---:|---:|---|---|---:|---:|---:|
+| 1 MiB | 1,024 | 1,066 | 5 × 221 (d=3), 5.03 KB = 0.48 % | 45 × 24 (d=6), 44.2 KB = 4.2 % | 4.1 % | 1 | 134 B |
+| 1 MiB | 4,096 | 259 | inline, 1.15 KB | 3 × 124 (d=2), 8.67 KB = 0.83 % | 0.99 % | 1 | 33 B |
+| 1 MiB | 65,536 | 17 | inline, 180 B | inline, 608 B | 0.061 % | 1 | 3 B |
+| 1 MiB | 183,929 | 6 | inline, 136 B | inline, 256 B | 0.022 % | 1 | 1 B |
+| 1 GiB | 1,024 | 1,091,202 | 7,740 × 141 (d=13), 7.9 MB = 0.74 % | 83,939 × 13 (d=17), 84 MB = 7.8 % | 4.1 % | 139 | 136 KB |
+| 1 GiB | 4,096 | 264,730 | 282 × 941 (d=9), 1.15 MB = 0.11 % | 2,323 × 114 (d=12), 9.44 MB = 0.88 % | 0.99 % | 9 | 33.1 KB |
+| 1 GiB | 65,536 | 16,395 | 2 × 16,365 (d=1), 65.9 KB = 0.0061 % | 9 × 2,042 (d=4), 526 KB = 0.049 % | 0.061 % | 1 | 2.05 KB |
+| 1 GiB | 183,929 | 5,840 | inline, 23.5 KB | 2 × 5,745 (d=1), 187 KB = 0.017 % | 0.022 % | 1 | 730 B |
+| 1 GiB | 1,048,576 | 1,025 | inline, 4.21 KB | inline, 32.9 KB | 0.0038 % | 1 | 129 B |
+| 100 GiB | 1,024 | 109,120,105 | 1,417,145 × 77 (d=21), 1.45 GB = 1.3 % | 21,824,021 × 5 (d=25), 21.8 GB = 20 % | 4.1 % | 13,876 | 13.6 MB |
+| 100 GiB | 4,096 | 26,472,925 | 29,645 × 893 (d=15), 121 MB = 0.11 % | 245,120 × 108 (d=18), 998 MB = 0.93 % | 0.99 % | 817 | 3.31 MB |
+| 100 GiB | 65,536 | 1,639,401 | 101 × 16,317 (d=7), 6.58 MB = 0.0061 % | 806 × 2,036 (d=10), 52.7 MB = 0.049 % | 0.061 % | 4 | 205 KB |
+| 100 GiB | 183,929 | 583,908 | 13 × 45,940 (d=4), 2.34 MB = 0.0022 % | 102 × 5,739 (d=7), 18.7 MB = 0.017 % | 0.022 % | 1 | 73 KB |
+| 100 GiB | 1,048,576 | 102,404 | inline, 410 KB | 4 × 32,764 (d=2), 3.28 MB = 0.0031 % | 0.0038 % | 1 | 12.8 KB |
+| 10 TiB | 1,024 | 11,173,898,657 | does not fit | does not fit | 4.1 % | 1,420,893 | 1.4 GB |
+| 10 TiB | 4,096 | 2,710,827,485 | 3,238,743 × 837 (d=22), 13.3 GB = 0.12 % | 26,839,877 × 101 (d=25), 109 GB = 0.99 % | 0.99 % | 83,565 | 339 MB |
+| 10 TiB | 65,536 | 167,874,623 | 10,324 × 16,261 (d=14), 676 MB = 0.0062 % | 82,738 × 2,029 (d=17), 5.42 GB = 0.049 % | 0.061 % | 321 | 21 MB |
+| 10 TiB | 183,929 | 59,792,137 | 1,304 × 45,884 (d=11), 240 MB = 0.0022 % | 10,432 × 5,732 (d=14), 1.92 GB = 0.017 % | 0.022 % | 41 | 7.47 MB |
+| 10 TiB | 1,048,576 | 10,486,161 | 41 × 262,085 (d=6), 42 MB = 0.00038 % | 321 × 32,757 (d=9), 336 MB = 0.0031 % | 0.0038 % | 2 | 1.31 MB |
+
+- The CRC-32C list is sent on every transfer. The SHA-256 list is sent only in recovery.
+- 1 KiB messages work for 100 GiB but are a poor choice: DATA framing alone adds 4 %, and a full recovery adds 20 %.
+- From 4 KiB upward the CRC-32C list costs about a tenth of a percent or less.
+
+### 5.3 Round trips, passes and memory
+
+| | Inline | Paged |
+|---|---|---|
+| Round trips before the first chunk arrives, from the offer | 1 | 2 |
+| Later pages | None | No added wait if requested one round trip early |
+| Recovery, before the first repair | 2 | 3 |
+
+| Disk work | Sender | Receiver |
+|---|---|---|
+| Normal transfer | 1 full read to prepare, 1 to send | 1 full write, 1 read to verify |
+| Recovery adds | 1 full read, then the repaired chunks | Up to 2 more full reads (check, verify), plus the repaired chunks |
+
+Draft 3 adds no full pass over the payload. For 100 GiB at 64 KiB messages:
+
+| | Minimum memory | On disk |
+|---|---|---|
+| Receiver | One message, one CRC-32C page (64 KiB) and one bitmap segment | 205 KB for V; optionally 6.6 MB of pages |
+| Sender | One message, plus pending bitmaps (205 KB if everything is requested at once) | 6.6 MB list, or regenerate; 52 MB more during recovery |
+
+These are calculated from the format. Real memory use must be measured once it is implemented.
+
+## 6. Remaining trade-offs
+
+- **Lost pages cost a round trip** in which their chunks cannot be used. Requesting pages early hides most of it.
+- **A receiver that drops pages** downloads them again. That is its own choice of memory over bandwidth.
+- **Very small messages stay limited:** about 6.9 KB per object at 255 octets and 3.9 MB at 512. Such links should let
+  the application frame larger TACR messages.
+- **There is no cancel message.** A receiver that requests everything at once cannot take it back, so rolling windows
+  are the recommended default.

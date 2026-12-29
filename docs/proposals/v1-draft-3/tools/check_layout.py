@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Arithmetic checks and size tables for the PROPOSED V1 Draft 3 (docs/proposals/v1-draft-3).
+
+This is a design calculator, not a TACR implementation: it has no engine, storage or frame codec.
+Usage: check_layout.py          run the checks
+       check_layout.py --tables print the Markdown tables used in COSTS.md
+"""
+import hashlib
+import random
+import sys
+
+ENVELOPE, PREFIX = 32, b"TACR-V1-D3\0"
+L_MAX = 2**61 - 1
+CRC, SHA = 1, 2
+WIDTH = {CRC: 4, SHA: 32}
+BUDGETS = (255, 512, 1024, 4096, 65536, 183929, 1048576)
+
+
+def ceil_div(a, b):
+    return a // b + (1 if a % b else 0)
+
+
+def chunk_count(length, chunk):
+    return ceil_div(length, chunk)
+
+
+def inline(kind, n, budget):
+    return n <= ((budget - 112) // 4 if kind == CRC else (budget - 64) // 32)
+
+
+def page_layout(kind, n, budget):
+    """Smallest d with E(d) >= 1 and ceil(n / E(d)) <= 2^d. Returns (d, E, P) or None."""
+    d = 0
+    while True:
+        room = budget - 41 - 32 * d
+        if room < WIDTH[kind]:
+            return None
+        entries = room // WIDTH[kind]
+        pages = ceil_div(n, entries)
+        if pages <= 1 << d:
+            return d, entries, pages
+        d += 1
+
+
+def feasible(length, chunk, budget):
+    if not (112 <= budget < 2**32 and 1 <= chunk <= budget - 40 and 0 <= length <= L_MAX):
+        return False
+    n = chunk_count(length, chunk)
+    if not inline(CRC, n, budget) and (budget < 144 or page_layout(CRC, n, budget) is None):
+        return False
+    return inline(SHA, n, budget) or page_layout(SHA, n, budget) is not None
+
+
+def max_count(kind, budget):
+    """Largest N with an inline or paged form (before the 2^61-1 length bound)."""
+    best = max(0, (budget - 112) // 4 if kind == CRC else (budget - 64) // 32)
+    d = 0
+    while (kind == SHA or budget >= 144) and (room := budget - 41 - 32 * d) >= WIDTH[kind] and d <= 61:
+        best = max(best, (room // WIDTH[kind]) << d)
+        d += 1
+    return best
+
+
+# --- Merkle tree: leaf = H(prefix 00 kind entries), node = H(prefix 01 left right), RFC 9162 shape ---
+def leaf(kind, entries):
+    return hashlib.sha256(PREFIX + b"\0" + bytes([kind]) + entries).digest()
+
+
+def node(left, right):
+    return hashlib.sha256(PREFIX + b"\1" + left + right).digest()
+
+
+def split(n):
+    return 1 << ((n - 1).bit_length() - 1)
+
+
+def root(leaves):
+    if len(leaves) == 1:
+        return leaves[0]
+    k = split(len(leaves))
+    return node(root(leaves[:k]), root(leaves[k:]))
+
+
+def proof(i, leaves):
+    if len(leaves) == 1:
+        return []
+    k = split(len(leaves))
+    if i < k:
+        return proof(i, leaves[:k]) + [root(leaves[k:])]
+    return proof(i - k, leaves[k:]) + [root(leaves[:k])]
+
+
+def proof_length(i, pages):
+    count, last = 0, pages - 1
+    while last:
+        if i & 1 or i < last:
+            count += 1
+        i, last = i >> 1, last >> 1
+    return count
+
+
+def fold(i, pages, digest, siblings):
+    """The iterative verification written in PROTOCOL.md section 4.3."""
+    last, used = pages - 1, 0
+    while last:
+        if i & 1:
+            digest, used = node(siblings[used], digest), used + 1
+        elif i < last:
+            digest, used = node(digest, siblings[used]), used + 1
+        i, last = i >> 1, last >> 1
+    return digest if used == len(siblings) else None
+
+
+def page_frame(kind, n, budget, i):
+    d, entries, pages = page_layout(kind, n, budget)
+    count = min(entries, n - i * entries)
+    return 41 + 32 * proof_length(i, pages) + WIDTH[kind] * count
+
+
+def list_wire(kind, n, budget):
+    """(form, d, E, P, total response bytes) for one complete list."""
+    if inline(kind, n, budget):
+        return "inline", 0, n, 1, (112 + 4 * n if kind == CRC else 64 + 32 * n)
+    if (layout := page_layout(kind, n, budget)) is None:
+        return "none", 0, 0, 0, 0
+    d, entries, pages = layout
+    if pages <= 1 << 16:
+        total = sum(page_frame(kind, n, budget, i) for i in range(pages))
+    else:  # upper bound: every proof at full depth
+        total = pages * (41 + 32 * d) + WIDTH[kind] * n
+    return "paged", d, entries, pages, total + (144 if kind == CRC else 96)
+
+
+def checks():
+    rng = random.Random(20261229)
+    for pages in list(range(1, 70)) + [127, 128, 129, 255, 257]:
+        leaves = [leaf(CRC, bytes([i & 255, i >> 8])) for i in range(pages)]
+        top = root(leaves)
+        for i in range(pages):
+            siblings = proof(i, leaves)
+            assert len(siblings) == proof_length(i, pages) <= (pages - 1).bit_length()
+            assert fold(i, pages, leaves[i], siblings) == top
+            other = rng.randrange(pages)
+            if other != i:  # a genuine page presented at a different index must fail
+                if len(siblings) == proof_length(other, pages):
+                    assert fold(other, pages, leaves[i], siblings) != top
+            if siblings:
+                bad = list(siblings)
+                bad[rng.randrange(len(bad))] = bytes(32)
+                assert fold(i, pages, leaves[i], bad) != top
+    assert leaf(CRC, bytes(64)) != leaf(SHA, bytes(64)) != node(bytes(32), bytes(32))
+    trials = 0
+    for _ in range(200000):
+        budget = rng.choice((rng.randrange(112, 400), rng.randrange(112, 5000), rng.randrange(112, 2**32)))
+        n = rng.randrange(0, 1 << rng.randrange(1, 62))
+        for kind in (CRC, SHA):
+            if kind == CRC and budget < 144:
+                continue  # a paged MANIFEST is 144 bytes
+            if n and (got := page_layout(kind, n, budget)):
+                d, entries, pages = got
+                assert (pages - 1) * entries < n <= pages * entries and pages <= 1 << d
+                assert 41 + 32 * d + WIDTH[kind] * entries <= budget
+                for i in {0, pages - 1, rng.randrange(pages)}:
+                    assert page_frame(kind, n, budget, i) <= budget
+                assert n <= max_count(kind, budget)
+                trials += 1
+    for budget in (*BUDGETS, 144, 145, 300, 2048):  # exact selection and capacity boundaries
+        for kind in (CRC, SHA):
+            edge = (budget - 112) // 4 if kind == CRC else (budget - 64) // 32
+            assert inline(kind, edge, budget) and not inline(kind, edge + 1, budget)
+            top = max_count(kind, budget)
+            if top < 2**61 and not inline(kind, top, budget):
+                assert page_layout(kind, top, budget) and not page_layout(kind, top + 1, budget)
+    assert feasible(100 * 2**30, 984, 1024) and feasible(0, 1, 112) and not feasible(L_MAX, 1, 143)
+    assert feasible(L_MAX, 2008, 2048) and feasible(L_MAX, 65496, 65536)
+    print(f"check_layout: ok ({trials} paged layouts, proofs for 1..69 pages plus power-of-two edges)")
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB", "TB", "PB", "EB"):
+        if n < 1000 or unit == "EB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.3g} {unit}"
+        n /= 1000
+
+
+def tables():
+    print("| B | Largest C | Draft 2 cap (C = B−36) | Draft 3 cap | What binds |\n|---:|---:|---:|---:|---|")
+    for b in BUDGETS:
+        old = max(0, min((b - 112) // 4, (b - 64) // 32)) * (b - 36)
+        n = min(max_count(CRC, b), max_count(SHA, b))
+        cap = min(n * (b - 40), L_MAX)
+        print(f"| {b:,} | {b-40:,} | {human(old)} | {human(cap)} | "
+              f"{'2^61−1 length bound' if cap == L_MAX else 'recovery page proof depth'} |")
+    print("\n| Object | B | N | CRC-32C list (form, pages, wire) | SHA-256 list (form, pages, wire) | "
+          "DATA framing | Chunk-request frames | V bitmap |\n|---|---:|---:|---|---|---:|---:|---:|")
+    for name, size in (("1 MiB", 2**20), ("1 GiB", 2**30), ("100 GiB", 100 * 2**30), ("10 TiB", 10 * 2**40)):
+        for b in BUDGETS[2:]:
+            c, n = b - 40, chunk_count(size, b - 40)
+            cells = []
+            for kind in (CRC, SHA):
+                form, d, e, p, wire = list_wire(kind, n, b)
+                cells.append("does not fit" if form == "none" else f"inline, {human(wire)}" if form == "inline"
+                             else f"{p:,} × {e:,} (d={d}), {human(wire)} = {100*wire/size:.2g} %")
+            print(f"| {name} | {b:,} | {n:,} | {cells[0]} | {cells[1]} | {100*40/c:.2g} % | "
+                  f"{ceil_div(n, 8*(b-41)):,} | {human(ceil_div(n, 8))} |")
+
+
+if __name__ == "__main__":
+    tables() if "--tables" in sys.argv else checks()
