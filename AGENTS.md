@@ -165,7 +165,8 @@ Capacity
 
 - Distinguish chunk payload size from complete encoded message size.
 - V1 capacity restrictions must be mathematically derived from actual wire representations.
-- V1 ordinary and exceptional recovery manifests must each fit within a single supported protocol message.
+- V1 Draft 2 requires the ordinary and recovery manifests to each fit within a single protocol message. The owner approved paged manifests and windowed requests for V1 on 2026-12-29 (decisions/0003). Draft 2 remains the active specification until the owner approves Draft 3.
+- Payload transfer must not require the complete manifest to be downloaded or held in memory first.
 - Do not impose arbitrary universal object-size limits where derived limits and configurable resource policies are sufficient.
 - Implementations must enforce finite resource limits.
 - Generic chunk mathematics must remain independent of V1 capacity restrictions.
@@ -289,7 +290,6 @@ Future extensibility should primarily come from sound architectural separation.
 
 The following capabilities are deferred unless the owner explicitly changes the V1 scope:
 
-- Paginated manifests.
 - Hierarchical transfers.
 - Sub-chunk fragmentation.
 - Adaptive logical chunk boundaries.
@@ -601,9 +601,18 @@ Agents must:
 
 Local commits within the assigned scope are authorized.
 
-Pushing, publishing, creating public releases, changing remote configuration, and destructive history rewriting require explicit owner authorization.
+Publication workflow (standing owner authorization, 2026-12-29):
 
-Do not infer push authorization from the existence of a configured remote.
+- Push ordinary development commits promptly to their corresponding branches on "github.com/killermelon1458/tacr". No separate owner audit is required first.
+- Work directly on "main" while development is sequential. When independent worktree branches are used, publish those branches.
+- Incomplete or broken development work may be published if its status is stated clearly. Publication is not a release, a validation claim or an approval.
+- Before each push, fetch, confirm the destination, and review the outgoing diff. The repository is public. Never publish secrets, private data, unrelated changes or another agent's work.
+- After each push, verify that the remote branch has the intended commit. Report failures and divergence; do not overwrite.
+- Never force-push or rewrite published history.
+
+Creating releases or tags, publishing packages, deploying, freezing the specification, changing remote configuration or repository visibility, and destructive history rewriting still require explicit owner authorization.
+
+This authorization covers only the TACR repository. Do not infer push authorization for any other repository from the existence of a configured remote.
 
 Do not modify another agent's branch or worktree without coordination and authorization.
 
