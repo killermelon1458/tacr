@@ -14,7 +14,8 @@ message grows with the object.
 |---|---|---|
 | Accidental corruption in transit | Frame CRC-32C, then the page's root check or the chunk's CRC-32C | Item dropped and requested again |
 | Page mixed up, stale or from another transfer | Root check at that exact index | Rejected, unless its content is identical |
-| Sender's list disagrees with its own root | Root check | Pages never verify; the transfer stops making progress and the application's deadline ends it |
+| Sender's stored list no longer matches its root | The sender checks each entry against its committed root before use | The sender pauses. If it sent such a page anyway, the receiver would reject it and the application's deadline would end the transfer |
+| Source changed after the offer | CRC-32C check against the committed list before each DATA; full check in the recovery job; whole-object SHA-256 at the receiver | SOURCE_CHANGED, or a failure at the receiver. Never false success |
 | Sender's list is consistent but wrong for the data | Sender's CRC check before each DATA; whole-object SHA-256 at the receiver | Explicit failure, never false success |
 | Attacker can alter messages; offer not authenticated | **Nothing in TACR** | Attacker can substitute the whole object. The application must authenticate the channel |
 | Attacker can alter messages; application authenticates M separately | Offer, CRC-32C pages and final SHA-256 are bound to M | Wrong output is never verified, but the attacker can still block the transfer |
@@ -23,7 +24,10 @@ Two limits matter in the last row:
 
 - CRC-32C is not cryptographic. A committed CRC-32C page proves which *checksums* were offered. It does not prove
   that a chunk is genuine, because chunks with a chosen CRC-32C are easy to forge. The whole-object SHA-256 decides.
-- The recovery root arrives later and is not part of M. A forged one can cause failure but not false success.
+- The recovery root arrives later and is not part of M. Its tag ties it to M, but that does not show that the offer chose
+  that list. A forged one can cause failure, stalls or wasted work, but not false success.
+- No tag or hash here proves who sent a message. That includes COMPLETE, so an application whose sender deletes its
+  source on completion must authenticate that message and guard against replay if its channel is hostile.
 
 This is why payload can safely move before the whole manifest arrives. A page is accepted only if the root in the
 accepted offer commits to it, a chunk only if its page is accepted, and output only if the whole object matches.
@@ -66,6 +70,26 @@ one valid encoding and nothing extra to negotiate or test.
 Chunk and page requests share one message with a target octet, so there is one codec, one validator and one pending-set
 mechanism. Draft 3 adds a single message type in total.
 
+**Admitting requests at the sender.** The first version let a full sender drop requests and serve the rest fairly. The
+audit showed that this can refuse the same chunk forever, because repeated old requests keep taking the freed place.
+
+| Option | Verdict |
+|---|---|
+| **One pending bit for every chunk and page** | **Chosen.** Nothing is ever refused, so there is no fairness of admission to prove. It costs one bit where the CRC-32C list already costs 32, can live in storage and need not survive a restart |
+| Fixed set plus a queue for refused requests | Constant memory, but fairness then depends on how much old traffic arrives, and that needs its own rules and proof |
+| Fixed set, and the receiver promises small windows | Moves a sender's safety into the peer's behavior, and duplicates still fill the set |
+
+At 100 GiB the set is 205 KB with 64 KiB messages and 16.5 MB with 1 KiB messages.
+
+**Keeping pages at the receiver.** The first version tied a page to the current selection. An application that kept changing
+its selection could discard every chunk it asked for. Three fixes were considered:
+
+| Option | Verdict |
+|---|---|
+| **Keep a page until it has produced something** | **Chosen.** One flag per held page. Every release follows real progress, so it ends. The application can still change direction |
+| Keep a page until all its chunks are done | Simpler, but one page can cover 1 GB, so a media player could not jump elsewhere for a long time |
+| Require enough memory for all pages | Gives up bounded memory |
+
 ### 3.4 Field widths
 
 Chunk indexes widen from u32 to u64. This costs 4 octets per DATA message: 0.4 % at 1 KiB and 0.006 % at 64 KiB. Keeping u32 would cap
@@ -80,9 +104,9 @@ that. The alternative is to put the recovery root in every MANIFEST:
 | | Delayed root (proposed) | Root in every offer |
 |---|---|---|
 | Normal transfer | No extra work | Sender hashes the object twice, in the same disk pass |
-| Messages | 9 types | 7: REQUEST_RECOVERY and RECOVERY_MANIFEST disappear |
+| Messages | 9 types | 7, if small recovery lists also travel as pages; this would raise the minimum offer size |
 | States | WAIT_RECOVERY and RECOVERY_CONFLICT remain | Both disappear |
-| Recovery | Sender rereads the whole object first | Sender rereads only the chunks behind requested pages |
+| Recovery | Sender rereads the whole object first | Sender rereads only the chunks behind requested pages, if it kept the tree |
 | Binding | Recovery list tied to M by a tag | Recovery list committed by M itself |
 
 The extra hashing measured on Obtuse (Ryzen 7 3800XT, OpenSSL, one core, 256 MiB in memory) is 0.49–0.54 s per GiB for
@@ -92,15 +116,27 @@ Gateway host has no SHA instructions; the published benchmarks put its whole-obj
 simplification is real, but every transfer on every phone would pay for a case that should almost never happen. This
 is the one structural choice that is much cheaper to change now than after implementation.
 
+The owner accepted this on 2026-12-29, with the audit's conditions: one bounded job, a result kept until the transfer
+ends, and exact conflict rules (PROTOCOL.md sections 6.1 and 6.3).
+
+### 3.6 Left out: skipping pages by subtree
+
+A proof contains authenticated digests of neighbouring subtrees. A receiver could rebuild such a digest from its own
+bytes and skip every page under it, so one damaged chunk could be found with about log2(P) downloaded pages. This was
+optional and is now **left out of Draft 3 and its first qualification**. It changes no wire bytes, so it can be added
+later. It would then need: exact subtree ranges including odd tails, every covered chunk in V, a stable snapshot of the
+bytes, results that only ever add to K and never to V, limits on repeated reads, and its own tests.
+
 ## 4. Conflicts found in existing requirements
 
 | Conflict | Resolution |
 |---|---|
 | AGENTS.md section 6 required each manifest to fit one message, and section 7 deferred pagination | Changed by the owner's 2026-12-29 approval; see [decision 0003](../../../decisions/0003-draft3-paged-lists-and-windowed-requests.md) |
-| Draft 2 restore rechecks chunks against the CRC-32C list, which may no longer be held | New restore table, PROTOCOL.md section 6.4 |
+| Draft 2 restore rechecks chunks against the CRC-32C list, which may no longer be held | A chunk that cannot be rechecked is cleared, before any progress is shown. PROTOCOL.md section 6.4 |
+| Draft 2 defines completion as durable but allows memory-only stores, which send COMPLETE today | COMPLETE needs engine-guaranteed durability or a confirmed application hand-over. PROTOCOL.md section 6.5 |
 | Draft 2 repair needs both the SHA-256 and the CRC-32C entry | SHA-256 alone decides in REPAIR |
 | Separate scan and repair phases would need the whole recovery list, or a second download of it | Phases merged; pages are checked one at a time |
-| The persistence proposal flushes a batch before every request. With small rolling windows that means a flush per window, which cancels most of the benefit of batching | Not needed: a chunk awaiting its flush is already excluded from requests. That proposal should be amended before it is approved |
+| The persistence proposal flushes a batch before every request. With small rolling windows that means a flush per window, which cancels most of the benefit of batching | Not needed: a chunk awaiting its flush is already excluded from requests. That proposal now lists the changes it would need in its section 17 |
 
 ## 5. Costs
 
@@ -126,29 +162,33 @@ page. With C = B − 40, message size stops limiting the object at B = 1,705.
 
 C = B − 40. "Pages × entries (d)" describes a paged list. Percentages are of the object size.
 
-| Object | B | N | CRC-32C list (form, pages, wire) | SHA-256 list (form, pages, wire) | DATA framing | Chunk-request frames | V bitmap |
+| Object | B | N | CRC-32C list (form, pages, wire) | SHA-256 list (form, pages, wire) | DATA framing | Chunk requests, dense / one page at a time | V bitmap |
 |---|---:|---:|---|---|---:|---:|---:|
-| 1 MiB | 1,024 | 1,066 | 5 × 221 (d=3), 5.03 KB = 0.48 % | 45 × 24 (d=6), 44.2 KB = 4.2 % | 4.1 % | 1 | 134 B |
-| 1 MiB | 4,096 | 259 | inline, 1.15 KB | 3 × 124 (d=2), 8.67 KB = 0.83 % | 0.99 % | 1 | 33 B |
-| 1 MiB | 65,536 | 17 | inline, 180 B | inline, 608 B | 0.061 % | 1 | 3 B |
-| 1 MiB | 183,929 | 6 | inline, 136 B | inline, 256 B | 0.022 % | 1 | 1 B |
-| 1 GiB | 1,024 | 1,091,202 | 7,740 × 141 (d=13), 7.9 MB = 0.74 % | 83,939 × 13 (d=17), 84 MB = 7.8 % | 4.1 % | 139 | 136 KB |
-| 1 GiB | 4,096 | 264,730 | 282 × 941 (d=9), 1.15 MB = 0.11 % | 2,323 × 114 (d=12), 9.44 MB = 0.88 % | 0.99 % | 9 | 33.1 KB |
-| 1 GiB | 65,536 | 16,395 | 2 × 16,365 (d=1), 65.9 KB = 0.0061 % | 9 × 2,042 (d=4), 526 KB = 0.049 % | 0.061 % | 1 | 2.05 KB |
-| 1 GiB | 183,929 | 5,840 | inline, 23.5 KB | 2 × 5,745 (d=1), 187 KB = 0.017 % | 0.022 % | 1 | 730 B |
-| 1 GiB | 1,048,576 | 1,025 | inline, 4.21 KB | inline, 32.9 KB | 0.0038 % | 1 | 129 B |
-| 100 GiB | 1,024 | 109,120,105 | 1,417,145 × 77 (d=21), 1.45 GB = 1.3 % | 21,824,021 × 5 (d=25), 21.8 GB = 20 % | 4.1 % | 13,876 | 13.6 MB |
-| 100 GiB | 4,096 | 26,472,925 | 29,645 × 893 (d=15), 121 MB = 0.11 % | 245,120 × 108 (d=18), 998 MB = 0.93 % | 0.99 % | 817 | 3.31 MB |
-| 100 GiB | 65,536 | 1,639,401 | 101 × 16,317 (d=7), 6.58 MB = 0.0061 % | 806 × 2,036 (d=10), 52.7 MB = 0.049 % | 0.061 % | 4 | 205 KB |
-| 100 GiB | 183,929 | 583,908 | 13 × 45,940 (d=4), 2.34 MB = 0.0022 % | 102 × 5,739 (d=7), 18.7 MB = 0.017 % | 0.022 % | 1 | 73 KB |
-| 100 GiB | 1,048,576 | 102,404 | inline, 410 KB | 4 × 32,764 (d=2), 3.28 MB = 0.0031 % | 0.0038 % | 1 | 12.8 KB |
-| 10 TiB | 1,024 | 11,173,898,657 | does not fit | does not fit | 4.1 % | 1,420,893 | 1.4 GB |
-| 10 TiB | 4,096 | 2,710,827,485 | 3,238,743 × 837 (d=22), 13.3 GB = 0.12 % | 26,839,877 × 101 (d=25), 109 GB = 0.99 % | 0.99 % | 83,565 | 339 MB |
-| 10 TiB | 65,536 | 167,874,623 | 10,324 × 16,261 (d=14), 676 MB = 0.0062 % | 82,738 × 2,029 (d=17), 5.42 GB = 0.049 % | 0.061 % | 321 | 21 MB |
-| 10 TiB | 183,929 | 59,792,137 | 1,304 × 45,884 (d=11), 240 MB = 0.0022 % | 10,432 × 5,732 (d=14), 1.92 GB = 0.017 % | 0.022 % | 41 | 7.47 MB |
-| 10 TiB | 1,048,576 | 10,486,161 | 41 × 262,085 (d=6), 42 MB = 0.00038 % | 321 × 32,757 (d=9), 336 MB = 0.0031 % | 0.0038 % | 2 | 1.31 MB |
+| 1 MiB | 1,024 | 1,066 | 5 × 221 (d=3), 5.03 KB = 0.48 % | 45 × 24 (d=6), 44.2 KB = 4.2 % | 4.1 % | 1 / 5 | 134 B |
+| 1 MiB | 4,096 | 259 | inline, 1.15 KB | 3 × 124 (d=2), 8.67 KB = 0.83 % | 0.99 % | 1 / 1 | 33 B |
+| 1 MiB | 65,536 | 17 | inline, 180 B | inline, 608 B | 0.061 % | 1 / 1 | 3 B |
+| 1 MiB | 183,929 | 6 | inline, 136 B | inline, 256 B | 0.022 % | 1 / 1 | 1 B |
+| 1 MiB | 1,048,576 | 2 | inline, 120 B | inline, 128 B | 0.0038 % | 1 / 1 | 1 B |
+| 1 GiB | 1,024 | 1,091,202 | 7,740 × 141 (d=13), 7.9 MB = 0.74 % | 83,939 × 13 (d=17), 83.2 MB = 7.8 % | 4.1 % | 139 / 7,740 | 136 KB |
+| 1 GiB | 4,096 | 264,730 | 282 × 941 (d=9), 1.15 MB = 0.11 % | 2,323 × 114 (d=12), 9.44 MB = 0.88 % | 0.99 % | 9 / 282 | 33.1 KB |
+| 1 GiB | 65,536 | 16,395 | 2 × 16,365 (d=1), 65.9 KB = 0.0061 % | 9 × 2,042 (d=4), 526 KB = 0.049 % | 0.061 % | 1 / 2 | 2.05 KB |
+| 1 GiB | 183,929 | 5,840 | inline, 23.5 KB | 2 × 5,745 (d=1), 187 KB = 0.017 % | 0.022 % | 1 / 1 | 730 B |
+| 1 GiB | 1,048,576 | 1,025 | inline, 4.21 KB | inline, 32.9 KB | 0.0038 % | 1 / 1 | 129 B |
+| 100 GiB | 1,024 | 109,120,105 | 1,417,145 × 77 (d=21), 1.43 GB = 1.3 % | 21,824,021 × 5 (d=25), 21.6 GB = 20 % | 4.1 % | 13,876 / 1,417,145 | 13.6 MB |
+| 100 GiB | 4,096 | 26,472,925 | 29,645 × 893 (d=15), 121 MB = 0.11 % | 245,120 × 108 (d=18), 998 MB = 0.93 % | 0.99 % | 817 / 29,645 | 3.31 MB |
+| 100 GiB | 65,536 | 1,639,401 | 101 × 16,317 (d=7), 6.58 MB = 0.0061 % | 806 × 2,036 (d=10), 52.7 MB = 0.049 % | 0.061 % | 4 / 101 | 205 KB |
+| 100 GiB | 183,929 | 583,908 | 13 × 45,940 (d=4), 2.34 MB = 0.0022 % | 102 × 5,739 (d=7), 18.7 MB = 0.017 % | 0.022 % | 1 / 13 | 73 KB |
+| 100 GiB | 1,048,576 | 102,404 | inline, 410 KB | 4 × 32,764 (d=2), 3.28 MB = 0.0031 % | 0.0038 % | 1 / 1 | 12.8 KB |
+| 10 TiB | 1,024 | 11,173,898,657 | does not fit | does not fit | 4.1 % | 1,420,893 / 1,420,893 | 1.4 GB |
+| 10 TiB | 4,096 | 2,710,827,485 | 3,238,743 × 837 (d=22), 13.2 GB = 0.12 % | 26,839,877 × 101 (d=25), 109 GB = 0.99 % | 0.99 % | 83,565 / 3,238,743 | 339 MB |
+| 10 TiB | 65,536 | 167,874,623 | 10,324 × 16,261 (d=14), 676 MB = 0.0062 % | 82,738 × 2,029 (d=17), 5.42 GB = 0.049 % | 0.061 % | 321 / 10,324 | 21 MB |
+| 10 TiB | 183,929 | 59,792,137 | 1,304 × 45,884 (d=11), 240 MB = 0.0022 % | 10,432 × 5,732 (d=14), 1.92 GB = 0.017 % | 0.022 % | 41 / 1,304 | 7.47 MB |
+| 10 TiB | 1,048,576 | 10,486,161 | 41 × 262,085 (d=6), 42 MB = 0.00038 % | 321 × 32,757 (d=9), 336 MB = 0.0031 % | 0.0038 % | 2 / 41 | 1.31 MB |
 
+- Wire sizes are exact and include the manifest message. They count each message once, so losses add to them.
 - The CRC-32C list is sent on every transfer. The SHA-256 list is sent only in recovery.
+- Chunk requests are **lower bounds**. "Dense" assumes full windows and every page already held. "One page at a time"
+  cannot send a window that spans two pages. Page requests, small windows, holes and losses all add more.
 - 1 KiB messages work for 100 GiB but are a poor choice: DATA framing alone adds 4 %, and a full recovery adds 20 %.
 - From 4 KiB upward the CRC-32C list costs about a tenth of a percent or less.
 
@@ -157,7 +197,7 @@ C = B − 40. "Pages × entries (d)" describes a paged list. Percentages are of 
 | | Inline | Paged |
 |---|---|---|
 | Round trips before the first chunk arrives, from the offer | 1 | 2 |
-| Later pages | None | No added wait if requested one round trip early |
+| Later pages | None | Possibly none with two or more page slots and early requests. With one slot, at least one round trip per page |
 | Recovery, before the first repair | 2 | 3 |
 
 | Disk work | Sender | Receiver |
@@ -165,17 +205,23 @@ C = B − 40. "Pages × entries (d)" describes a paged list. Percentages are of 
 | Normal transfer | 1 full read to prepare, 1 to send | 1 full write, 1 read to verify |
 | Recovery adds | 1 full read, then the repaired chunks | Up to 2 more full reads (check, verify), plus the repaired chunks |
 
-Draft 3 adds no full pass over the payload. For 100 GiB at 64 KiB messages:
+These figures assume that the sender kept its lists and trees and that no read or write had to be repeated. Draft 3 adds
+no full pass over the payload in a normal transfer. For 100 GiB at 64 KiB messages:
 
-| | Minimum memory | On disk |
+| | Memory | On disk |
 |---|---|---|
-| Receiver | One message, one CRC-32C page (64 KiB) and one bitmap segment | 205 KB for V; optionally 6.6 MB of pages |
-| Sender | One message, plus pending bitmaps (205 KB if everything is requested at once) | 6.6 MB list, or regenerate; 52 MB more during recovery |
+| Receiver | About 280 KB with one held page | About 0.5 MB; 6.6 MB more if it keeps the CRC-32C pages |
+| Sender | About 340 KB, including 205 KB of pending bits | 6.6 MB for the CRC-32C list; 52.5 MB more reserved for recovery |
 
 These are calculated from the format. Real memory use must be measured once it is implemented.
 
 ## 6. Remaining trade-offs
 
+- **The sender reserves space it will rarely use.** Room for the recovery list is set aside before the offer: 52.5 MB for
+  100 GiB at 64 KiB messages, but 4.9 GB at 1 KiB.
+- **A crash can cost a paged transfer all its progress** if the storage cannot bound damage and no pages were kept. Keeping
+  the pages on disk avoids this.
+- **A one-slot receiver cannot switch pages freely.** It must gain at least one chunk first.
 - **Lost pages cost a round trip** in which their chunks cannot be used. Requesting pages early hides most of it.
 - **A receiver that drops pages** downloads them again. That is its own choice of memory over bandwidth.
 - **Very small messages stay limited:** about 6.9 KB per object at 255 octets and 3.9 MB at 512. Such links should let

@@ -4,8 +4,9 @@
 > [V1 Draft 2](../../../spec/v1/README.md). The Python and Kotlin libraries implement Draft 2, not this text.
 
 The capitalized terms have their RFC 2119 / RFC 8174 meanings, as they would apply if this text were adopted.
-Anything not mentioned here stays as Draft 2 specifies it. Reasons and alternatives are in [DESIGN.md](DESIGN.md);
-storage, limits and estimates are in [STORAGE_AND_RESOURCES.md](STORAGE_AND_RESOURCES.md).
+Anything not mentioned here stays as Draft 2 specifies it; [AUDIT_RESOLUTION.md](AUDIT_RESOLUTION.md#2-inherited-draft-2-rules)
+lists what happens to each Draft 2 rule. Reasons and alternatives are in [DESIGN.md](DESIGN.md). Storage, publication
+and limits are in [STORAGE_AND_RESOURCES.md](STORAGE_AND_RESOURCES.md).
 
 ## 1. Terms
 
@@ -18,8 +19,9 @@ storage, limits and estimates are in [STORAGE_AND_RESOURCES.md](STORAGE_AND_RESO
 | Page | A run of consecutive entries, plus the proof that ties them to the root. |
 | E, P | Entries per page and number of pages for one paged list. |
 | Held page | A page verified against the accepted root and currently available to the receiver. |
-| V | The set of validated chunks. Unchanged from Draft 2. |
-| K | The set of recovery pages whose chunks have been *checked* against stored bytes (section 6.3). |
+| V | The set of validated chunks. A chunk is in V only while its durable bytes are known to pass the governing list. |
+| K | The set of recovery pages that have been *checked*: every chunk of the page that is in V has stored bytes matching its SHA-256. |
+| Governing list | The CRC-32C list, except in REPAIR and VERIFY_REPAIR, where it is the SHA-256 list. |
 
 ## 2. Conventions and integers
 
@@ -32,6 +34,8 @@ stays `01`.
   64-bit arithmetic MUST reject a u64 whose top bit is set before using it.
 - Use division forms that cannot overflow, such as `n = L//C + (1 if L%C else 0)`. Never compute `(L + C − 1)//C`,
   or `index * C` before checking `index < N`.
+- At the limits, `32·N` and `L + 40·N` do not fit u64, and a chunk count may not fit a signed 32-bit integer. Compare
+  against divided limits instead of multiplying, and check that native array sizes and counts fit before narrowing.
 - Every length below is derived, not carried. There is exactly one valid encoding of each message.
 
 ### 2.1 Domain separation
@@ -39,6 +43,10 @@ stays `01`.
 The SHA-256 prefix changes from `TACR-V1-SHA256` + NUL to the 11 octets **`TACR-V1-D3` + NUL**. A Draft 2 peer
 therefore fails the tag check on a Draft 3 MANIFEST, and the reverse, so mismatched builds fail at the first
 message without a handshake. Freezing V1 does not require another change to this string.
+
+Only offers and tagged messages are separated this way. An untagged frame such as REQUEST can be read differently by
+each draft. It has no effect unless the transfer ID is already known, so transfers of different drafts MUST NOT share a
+context, a state store or a transfer ID. A mismatched pair simply never starts; it may look like a timeout.
 
 | Digest | Preimage after the prefix |
 |---|---|
@@ -64,7 +72,7 @@ The form is a pure function of N and B. It is not signalled and a sender has no 
 - The CRC-32C list is inline if `N ≤ (B − 112)//4`, otherwise paged. The paged form also requires `B ≥ 144`.
 - The SHA-256 list is inline if `N ≤ (B − 64)//32`, otherwise paged.
 
-The two are independent. Many transfers have an inline CRC-32C list and a paged recovery list.
+Many transfers have an inline CRC-32C list and a paged recovery list. The reverse cannot occur.
 
 ### 3.3 Page geometry
 
@@ -75,7 +83,7 @@ E(d) = (B − 41 − 32·d) // w        stop: no layout exists if the numerator 
 P(d) = ceil(N / E(d))
 ```
 
-Use the **smallest d with P(d) ≤ 2^d**. Then E = E(d) and P = P(d). The loop ends within 62 steps for any valid N.
+Use the **smallest d with P(d) ≤ 2^d**. Then E = E(d) and P = P(d). d never exceeds 61, so a loop MUST stop there.
 Page p covers entries `p·E` up to `min(N, (p+1)·E)`. Only the last page may be shorter.
 
 A sender MUST NOT create, and a receiver MUST reject, a transfer for which either list has neither form. Every
@@ -116,6 +124,9 @@ accept only if digest equals the root
 A page that verifies is the page the root commits to, at that index, with that entry count and order. The receiver
 derives p's range, P and the exact payload length itself, and L, C and B are bound to the root by the manifest tag.
 Verification needs no other page, so pages may arrive in any order and by any route.
+
+Two pages with identical entries can have identical leaves and proofs. Either is then correct at both indexes, because
+the root commits to the same content at both. This is not an error.
 
 ## 5. Messages
 
@@ -191,108 +202,195 @@ needed: the root does that job.
 Draft 2's order stands. For MANIFEST: check the scalar bounds, derive n by division, choose the form, require the
 exact payload length for that form, require that both lists have a form, and only then verify the tag and copy
 anything. These steps need no allocation that depends on L or N. For PAGE and REQUEST, check the phase, the shape and
-the exact length before hashing.
+the exact length before hashing. Check a whole REQUEST before applying any of its bits.
+
+A MANIFEST for a known key is classified as identical or conflicting before any quota for new offers is applied.
 
 An invalid message causes no state change, reply or deadline extension.
 
 ## 6. Lifecycle
 
 The states, terminal rules, offer handles, completion handshake and expiry rules of Draft 2 stand except as below.
-SCAN_RECOVERY is removed: scanning becomes part of REPAIR.
+SCAN_RECOVERY is removed: scanning becomes part of REPAIR. PUBLISHING is new: the object has passed its whole-object
+check but its durable hand-over is not finished.
+
+```
+RECEIVING → VERIFY_NORMAL ─match→ PUBLISHING → VERIFIED → CONFIRMED
+                  └─mismatch→ WAIT_RECOVERY → REPAIR → VERIFY_REPAIR ─match→ PUBLISHING
+```
 
 ### 6.1 Sender
 
 | State | Input | Effect |
 |---|---|---|
-| PREPARING | Local work | One pass over the source computes the whole SHA-256, the chunk CRC-32Cs and the CRC tree. Commit the source binding, manifest and M before OFFERED. |
-| OFFERED | REQUEST, target 0 | Mark chunks pending. |
-| OFFERED | REQUEST, target 1 | Mark CRC-32C pages pending. |
-| OFFERED | REQUEST_RECOVERY | Send RECOVERY_MANIFEST, generating the SHA-256 list first if needed. |
-| OFFERED | REQUEST, target 2 | Mark SHA-256 pages pending. Generate the list first if it is not available, for example after a restart. |
-| OFFERED | COMPLETE | Commit SENT_COMPLETE, drop pending work, send COMPLETE_ACK. |
+| PREPARING | Local work | One pass over the source computes the whole SHA-256, the chunk CRC-32Cs and the CRC tree. Reserve the resources below. Commit the source binding, the manifest, M and the ordinary list before OFFERED. |
+| OFFERED | REQUEST, target 0 or 1 | Mark every requested chunk or page pending. |
+| OFFERED | REQUEST, target 2 | Mark every requested page pending and start the recovery job if it has not run. |
+| OFFERED | REQUEST_RECOVERY | Mark RECOVERY_MANIFEST pending and start the recovery job if it has not run. |
+| OFFERED | COMPLETE | Commit SENT_COMPLETE, stop the job, drop pending work, then send COMPLETE_ACK. |
 
-- **Lists may live on disk or be regenerated.** The sender need not keep either list in memory. Regenerated entries
-  MUST reproduce the committed root; otherwise fail with SOURCE_CHANGED.
-- **Recovery generation** is one coalesced pass that checks length, every CRC-32C and the whole SHA-256, as in
-  Draft 2. Send nothing from the list until the pass succeeds.
-- **Bounded pending work.** A sender MAY ignore the part of a request that exceeds its pending-work limit. It MUST be
-  able to hold at least one full request frame (8(B − 41) items) per active transfer and MUST NOT drop an item already
-  marked. The receiver's normal retry recovers the rest.
-- **Fairness.** MANIFEST, RECOVERY_MANIFEST, PAGE and DATA are separate classes. Each continuously pending class,
-  and each continuously pending item within a class, is handed off within finitely many pulls.
+**Admission of requests.** The sender MUST have room to mark every chunk and every page of both lists as pending: one
+bit each, reserved before OFFERED. A valid request that reaches an OFFERED, unpaused transfer is therefore always
+admitted in full. Repeats coalesce. The set may live in storage, be allocated as it is touched, and be lost in a
+restart. A sender that cannot reserve it MUST refuse to prepare the transfer.
+
+**Service.** MANIFEST, RECOVERY_MANIFEST, CRC-32C pages, SHA-256 pages and DATA are five classes. Serve the classes that
+have eligible work in rotation. Within a class, continue after the last item served and wrap around. An item in a class
+of m items is then handed off within 5·m pulls of becoming eligible, whatever else is requested or repeated. This is a
+bound on pulls, not on time: unlimited replayed requests can still delay a transfer past its deadline.
+
+**Handoff.** Before handing off any item, recheck the transfer's incarnation and phase and that the item is still
+pending. Clear the bit only at handoff.
+
+**Ordinary list.** Keep the list and its tree, in memory or on disk, until leaving OFFERED. Before DATA is handed off,
+its length and CRC-32C MUST be checked against an entry from the committed inline list or from a page verified against
+the committed root. An entry recomputed from the bytes being sent proves nothing. If the stored list is damaged, the
+transfer pauses. The application may resume it, which allows one full rebuild that MUST reproduce the committed root and
+whole SHA-256.
+
+**Recovery job.** There is one job per transfer incarnation, shared by both kinds of request:
+
+- It is a single pass in bounded steps that checks the source identity, length, every CRC-32C and the whole SHA-256. Any
+  mismatch is SOURCE_CHANGED.
+- RECOVERY_MANIFEST and SHA-256 pages become eligible only when the whole pass has succeeded.
+- The result, meaning the list and its tree, is kept until leaving OFFERED. Space for it is reserved before OFFERED.
+- After a restart without the stored result, the next request may start one new pass. The source is checked against the
+  same manifest, so the list is the same.
+- A retryable failure pauses the job. Only the application can resume it; a message never does.
 
 ### 6.2 Receiving
 
 Acceptance commits the manifest, the destination reservation, an empty V and phase RECEIVING. It does not wait for
 any page.
 
-- **Pages.** Accept a kind 1 PAGE in RECEIVING only. If it is already held, ignore it. If it is invalid, drop it and
-  request it again later. Two different valid pages for one index cannot exist short of a SHA-256 collision, so there
-  is no page-conflict state.
-- **Requesting chunks.** A chunk is *requestable* when it is missing and its CRC-32C entry is available (inline list
-  or held page). At handoff, intersect the selection with the requestable set. DATA for a chunk whose page is not held
-  is discarded without buffering.
+- **Requestable chunks.** A chunk is *requestable* when it is missing and its CRC-32C entry is available, from the
+  inline list or a held page. At handoff, intersect the selection with the requestable set. DATA for a chunk whose page
+  is not held is discarded without buffering.
+- **Accepting pages.** Accept a kind 1 PAGE in RECEIVING only. Ignore a page that is already held or has no missing
+  chunk. Drop an invalid page and request it again later.
 - **Interleaving.** Chunks of held pages may be requested, received and validated while other pages are still missing.
   A receiver can finish a transfer holding one page at a time.
-- **Pages are a cache.** A receiver MAY drop any page and request it again. It MUST be able to hold one page, and MUST
-  keep a page while chunks it covers are in its current selection. Pages need no durability barrier, but a page read
-  back from storage MUST be verified against the root again before use.
-- **Progress.** Receiving a page is not committed progress and does not extend deadlines. Only validated chunks,
-  newly checked recovery pages and phase changes count.
-- **Completion.** When V covers N, run the whole-object SHA-256 check exactly as in Draft 2. A match commits VERIFIED.
-  A mismatch commits WAIT_RECOVERY.
+- **Productive pages.** Pages are a cache, but a held page MUST NOT be dropped until one of these is true:
+  - the page has no work left;
+  - a chunk it covers was validated, or the page was added to K, since it became held;
+  - the governing list changed, or the transfer became terminal or restarted.
 
-The default policy requests the pages covering the lowest missing chunks, then those chunks, and asks for the next
-page early enough to avoid an idle round trip. Applications may choose other windows. Every missing item must
-eventually be requested.
+  A newly arrived page never displaces a page that does not meet this rule. Any page dropped with work left is requested
+  again later. Changing the application's selection does not release a page.
+- **Reloading.** Pages need no durability barrier. A page read back from storage MUST be verified against the root again.
+- **Progress.** Only validated chunks, newly checked recovery pages and forward phase changes count as committed
+  progress. Receiving a page does not extend a deadline.
+- **Completion.** When V covers N, commit VERIFY_NORMAL and run the whole-object SHA-256. Both steps are local work and
+  MUST resume by themselves after an interruption. A match commits PUBLISHING. A mismatch commits WAIT_RECOVERY.
+
+The default policy requests the pages covering the lowest missing chunks, then those chunks. With room for two or more
+pages it asks for the next one early, to avoid an idle round trip. The application may choose another order. Every
+missing item must eventually be requested.
 
 ### 6.3 Recovery
 
 1. In WAIT_RECOVERY, retry sends REQUEST_RECOVERY. The first valid RECOVERY_MANIFEST commits its tag, its list or
-   root, an empty K and phase REPAIR together. An inline list is treated as one page that is already held.
-2. In REPAIR, request SHA-256 pages that are unchecked, or that cover missing chunks and are not held.
-3. **Check** each held page that is not in K: hash the stored bytes of its chunks that are in V, clear V for every
-   mismatch, make the clears durable, then add the page to K (or publish both atomically). This is local work. It
-   MUST resume by itself after a restart, because no message would trigger it again.
+   root, an empty K and phase REPAIR in one step. An inline list is treated as one page that is always held.
+2. In REPAIR, request every SHA-256 page that is not in K, **even when no chunk is missing**, and every page that covers
+   a missing chunk. The rules for productive pages apply. Both obligations are retried until met.
+3. **Check** each held page that is not in K: hash the stored bytes of its chunks that are in V. Then, in one commit,
+   clear V for every mismatch and add the page to K. This is local work and MUST resume by itself after a restart,
+   because no message would trigger it again.
 4. A chunk is requestable in REPAIR when it is missing, its page is in K and that page is held. Accept its DATA only
-   if the SHA-256 matches. Other chunks can be repaired while pages are still arriving.
-5. When K covers all pages and V covers N, run the whole-object check (VERIFY_REPAIR). A match commits VERIFIED. A
-   mismatch is INTEGRITY_INCONSISTENCY. There is one recovery phase per transfer.
+   if the SHA-256 matches. DATA sent before recovery is judged the same way, even if its CRC-32C is right.
+5. When K covers all pages **and** V covers N, commit VERIFY_REPAIR and run the whole-object check. A match commits
+   PUBLISHING. A mismatch fails with INTEGRITY_INCONSISTENCY. There is one recovery phase per transfer.
 
-In REPAIR the SHA-256 entry alone decides; the CRC-32C list is not consulted. Draft 2 also required the CRC-32C to
-match. That would force both lists to be available at once, and the final SHA-256 still decides the outcome.
+In REPAIR the SHA-256 entry alone decides; the CRC-32C list is not consulted. This changes a Draft 2 outcome: a chunk
+that matches its SHA-256 but not its CRC-32C is accepted, where Draft 2 failed the transfer.
 
-*Optional shortcut.* A verified proof contains authenticated digests of neighbouring subtrees. If the receiver's
-stored bytes reproduce such a digest, every page under it MAY be added to K without being requested. One damaged
-chunk can then be located with about log2(P) pages instead of P.
+A RECOVERY_MANIFEST has these effects. "Valid" means that its tag verifies for this transfer.
 
-A different valid RECOVERY_MANIFEST after the first is RECOVERY_CONFLICT, as in Draft 2.
+| Phase | Valid, same as accepted | Valid, different | Invalid tag |
+|---|---|---|---|
+| WAIT_RECOVERY | (none accepted yet) commit it and enter REPAIR | | Ignore |
+| REPAIR, VERIFY_REPAIR | Ignore, keep all progress | Fail with RECOVERY_CONFLICT | Ignore |
+| Any other phase, or restoring | Ignore | Ignore | Ignore |
 
-### 6.4 Restart and resume
+A transfer paused for resources or I/O MAY ignore it in every case.
 
-V, K, the phase, the manifest and the recovery tag with its list or root are durable. Pages, pending requests and the
-sender's caches may be lost at any time. For chunks whose stored bytes are uncertain after an unclean stop:
+### 6.4 Restore after an unclean stop or a failed write
 
-| Phase | Action before resuming |
-|---|---|
-| RECEIVING | Recheck against the CRC-32C entry if available; otherwise clear V for that chunk. |
-| VERIFY_NORMAL | Continue. The whole-object check reads every byte, and a mismatch enters recovery. |
-| WAIT_RECOVERY | Nothing. Every page will be checked. |
-| REPAIR | Remove the affected pages from K. They are checked again. |
-| VERIFY_REPAIR | If any page is affected, remove it from K and return to REPAIR. |
+This applies after a restart and after a failed write in a live process. A chunk is *uncertain* if its stored bytes may
+have changed since they were validated. If the storage adapter cannot say which chunks those are, every chunk in V is
+uncertain.
 
-An adapter that cannot bound the damage of an interrupted write SHOULD keep CRC-32C pages on disk; otherwise a crash
-while RECEIVING clears all progress on a paged transfer.
+1. **Close the transfer.** It is *restoring*: input is ignored, nothing is handed off, and status reports no validated
+   count, only that a restore is in progress.
+2. **Reach stable storage.** Finish or abandon outstanding writes, and read from durable state, so that a cache cannot
+   hide a damaged write.
+3. **Resolve every uncertain chunk.** Recheck its bytes against the governing list if its entry is at hand (an inline
+   list, or a retained page verified again). Clear V for a mismatch **and for every chunk that cannot be rechecked**. In
+   VERIFY_NORMAL and PUBLISHING, a matching whole-object SHA-256 also proves every chunk.
+4. **Resolve K.** Remove each page that covers a chunk cleared in step 3.
+5. **Choose the phase:**
 
-### 6.5 Duplicates, delay, cancellation and failure
+   | Phase before | After |
+   |---|---|
+   | RECEIVING, WAIT_RECOVERY, REPAIR | Unchanged. Missing chunks are allowed in all three |
+   | VERIFY_NORMAL | RECEIVING if a chunk is missing, otherwise unchanged |
+   | VERIFY_REPAIR | REPAIR if a chunk is missing or a page is not in K, otherwise unchanged |
+   | PUBLISHING | Unchanged if the object is proven intact; otherwise FAILED with a storage error |
 
-- Every message is safe to repeat. Late DATA for a missing chunk is judged by the current phase's list.
+6. **Commit V, K and the phase together, durably.** Only then reopen the transfer.
+
+An interruption or a failed commit leaves the transfer restoring, and the procedure starts again from step 1. A cleared
+bit is set again only by newly received DATA. A cached page never sets one. A recovery that has begun is never undone.
+
+If the adapter cannot bound damage and no pages were retained, an unclean stop clears all progress on a paged transfer.
+An adapter like that SHOULD keep its CRC-32C pages on disk (6.6 MB for 100 GiB at 64 KiB messages).
+
+V, K, the phase, the manifest, and the recovery tag with its list or root are durable. Held pages, pending requests and
+the sender's pending set may be lost at any time.
+
+### 6.5 Publishing and completion
+
+COMPLETE states that the receiving side holds the verified object **durably**. In PUBLISHING the receiver performs the
+hand-over described in [STORAGE_AND_RESOURCES.md section 5](STORAGE_AND_RESOURCES.md#5-publishing-the-result). It
+commits VERIFIED only when that has finished, including every required barrier. Before that commit it MUST NOT report
+success, send COMPLETE or answer an offer with COMPLETE.
+
+PUBLISHING accepts no DATA, pages or lists, and ignores offers. It is local work that MUST resume by itself after a
+restart and MUST repeat any barrier whose completion is not recorded. If the application itself takes the object, the
+transfer waits in PUBLISHING until the application confirms that it holds the object durably.
+
+A receiver whose storage cannot meet the promise MUST refuse a request for engine-guaranteed durability when the
+transfer is accepted. It MUST NOT send a weaker COMPLETE.
+
+Cancellation and expiry in PUBLISHING are decided by one question, answered under the transfer's own lock: is the
+object already visible under its final name?
+
+- **No**, which includes an application hand-over that is not confirmed: commit ABANDONED and remove the engine's copy.
+- **Yes:** it cannot be taken back. Finish the barriers and commit VERIFIED. If they keep failing, the application may
+  still abandon the transfer. The status then says that the output exists but was not confirmed durable. No COMPLETE is
+  sent and the engine does not delete the output.
+
+### 6.6 Duplicates, delay and movement between transports
+
+- Every message is safe to repeat. Late DATA for a missing chunk is judged by the governing list.
 - Cancellation, expiry and failure stay local, with no wire message. Draft 2's paused and restoring rules apply to
   PAGE as they do to DATA.
 - A transfer can move between transports, or use several at once, because no message depends on connection, order or
   arrival path. Coordinating transports is the application's job and is not specified here.
-- Eventual completion needs Draft 2's conditions plus one more: each needed page is eventually delivered while its
-  chunks are still missing.
+
+### 6.7 When a transfer is certain to finish
+
+If all of these hold until the deadline, every step above ends and the transfer completes or fails explicitly:
+
+- the application keeps pulling output, running local work and retrying what is outstanding, on both sides;
+- for each outstanding need, a request sent and the response it causes are eventually both delivered intact. This covers
+  offers, both kinds of page, chunks, the recovery manifest, COMPLETE and its acknowledgement;
+- the source is unchanged, and storage and resources remain available;
+- restarts and damaging failures are finite in number.
+
+Request admission cannot be refused and service is bounded (6.1). A held page stays until it yields progress (6.2), so a
+response that arrives always finds its page. Each release of a page follows at least one newly validated chunk or
+checked page, and both are finite in number.
 
 ## 7. Boundary examples
 
@@ -306,9 +404,16 @@ At B = 65,536 and C = 65,496:
 | 16,357 | Paged: 144-octet MANIFEST, d = 0, E = 16,373, P = 1 | Paged |
 | 16,374 | Paged: d = 1, E = 16,365, P = 2 | Paged |
 
-| Smallest useful B | Why |
-|---:|---|
-| 112 | Empty object only |
-| 116 | One chunk of up to 76 octets |
-| 144 | First size that can carry a paged offer |
-| 1,024 | First practical size for large files; see [the cost tables](DESIGN.md#5-costs) |
+The smallest budgets at which each form is possible:
+
+| B | First possible | Example |
+|---:|---|---|
+| 112 | Empty object | |
+| 116 | One chunk, up to 76 octets | |
+| 120 | Paged SHA-256 list | N = 2: d = 0, E = 2, P = 1. Its PAGE is 105 octets, the smallest for this kind |
+| 233 | Paged CRC-32C list | N = 31: CRC-32C d = 0, E = 48, P = 1; SHA-256 d = 4, E = 2, P = 16 |
+| 1,024 | Practical size for large files | See [the cost tables](DESIGN.md#5-costs) |
+
+A paged MANIFEST is 144 octets, but no transfer with B from 144 to 232 can use one. At B = 144, paging the CRC-32C list
+needs N ≥ 9 while recovery allows at most 4 chunks. At B = 232 the figures are 31 and 16. These are required rejection
+tests. The smallest CRC-32C PAGE is 109 octets (B = 265, N = 57, second page).

@@ -504,3 +504,21 @@ the next begins.
 Adaptive batching, overlapping whole-object SHA-256 with reception, CRC-combine for frame checksums, other
 Kotlin CPU optimizations, and any wire capability for completion durability. See `benchmarks/REPORT.md` §7 and
 `benchmarks/CRC32C_REPORT.md`.
+
+## 17. Changes needed if V1 Draft 3 is adopted (added 2026-12-29, not approved)
+
+This proposal was written for Draft 2, where one request can cover the whole object. The
+[Draft 3 proposal](../proposals/v1-draft-3/STORAGE_AND_RESOURCES.md#6-progress-records) uses small rolling windows, so a flush
+before every request would cancel most of the benefit of batching. If both are adopted, read these sections as follows:
+
+| Section | Change |
+| --- | --- |
+| §5.3, flush triggers | Remove "before handing off any REQUEST_DATA". Add "before dropping a held checksum page" and "when no more chunks are expected" |
+| §5.3, no retransmission of pending chunks | Requests exclude pending chunks: the requested set is a subset of N \ (V ∪ P). No flush is needed to make that true |
+| §5.3, journal | The journal records additions only. Clears and phase changes are checkpoints. An invalid record followed by valid ones is reported and leads to the restore procedure |
+| §11 item 5 | Remove "before handing off a request" |
+| §11 item 7 | Replace "at request handoff no chunk is pending" with "a request never includes a pending chunk" |
+| §12, P2 tests | Replace the "before request handoff" trigger test with one showing that a request handed off while chunks are pending excludes them |
+| §8 and D-2, volatile completion | Draft 3 requires the application hand-over and has no `complete_on_volatile_verify`. Adding it back would be a separate owner decision |
+
+The pending chunks' bytes, the flush order and the crash guarantees are otherwise unchanged.

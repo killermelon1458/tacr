@@ -3,8 +3,9 @@
 
 This is a design calculator, not a TACR implementation: it has no engine, storage or frame codec.
 Usage: check_layout.py          run the checks
-       check_layout.py --tables print the Markdown tables used in COSTS.md
+       check_layout.py --tables print the Markdown tables used in DESIGN.md
 """
+import functools
 import hashlib
 import random
 import sys
@@ -117,18 +118,49 @@ def page_frame(kind, n, budget, i):
     return 41 + 32 * proof_length(i, pages) + WIDTH[kind] * count
 
 
+@functools.lru_cache(None)
+def proof_total(pages):
+    """Sum of proof_length over all pages, without visiting them."""
+    if pages <= 1:
+        return 0
+    k = split(pages)
+    return pages + proof_total(k) + proof_total(pages - k)
+
+
 def list_wire(kind, n, budget):
-    """(form, d, E, P, total response bytes) for one complete list."""
+    """(form, d, E, P, exact response bytes) for one complete list, including its manifest message."""
     if inline(kind, n, budget):
         return "inline", 0, n, 1, (112 + 4 * n if kind == CRC else 64 + 32 * n)
     if (layout := page_layout(kind, n, budget)) is None:
         return "none", 0, 0, 0, 0
     d, entries, pages = layout
-    if pages <= 1 << 16:
-        total = sum(page_frame(kind, n, budget, i) for i in range(pages))
-    else:  # upper bound: every proof at full depth
-        total = pages * (41 + 32 * d) + WIDTH[kind] * n
+    total = WIDTH[kind] * n + 41 * pages + 32 * proof_total(pages)
     return "paged", d, entries, pages, total + (144 if kind == CRC else 96)
+
+
+def tree_bytes(kind, n, budget):
+    """All tree digests of a paged list, enough to serve any proof."""
+    return 0 if inline(kind, n, budget) else 32 * (2 * page_layout(kind, n, budget)[2] - 1)
+
+
+def plan(length, chunk, budget, role, staging_copies=0, payload_in_memory=False, slots=1, segment=4096):
+    """Conservative reservation for one transfer (STORAGE_AND_RESOURCES.md section 3). None: no valid layout."""
+    if not feasible(length, chunk, budget):
+        return None
+    n = chunk_count(length, chunk)
+    count = {k: 0 if inline(k, n, budget) else page_layout(k, n, budget)[2] for k in (CRC, SHA)}
+    offer = 112 + 4 * n if inline(CRC, n, budget) else 144
+    recovery = 64 + 32 * n if inline(SHA, n, budget) else 96
+    if role == "sender":
+        bits = n + count[CRC] + count[SHA]
+        lists = 4 * n + tree_bytes(CRC, n, budget)
+        return {"payload": 0, "pending_bits": bits, "recovery_list": 32 * n, "memory": 2 * budget + ceil_div(bits, 8),
+                "metadata": offer + lists + 32 * n + tree_bytes(SHA, n, budget)}
+    segments = ceil_div(ceil_div(n, 8), segment) + ceil_div(ceil_div(max(1, count[SHA]), 8), segment)
+    payload = length * (1 + staging_copies)
+    memory = (3 + slots) * budget + 4 * segment  # input, output and recovery frames, held pages, segments
+    return {"payload": payload, "memory": memory + (payload if payload_in_memory else 0),
+            "metadata": offer + recovery + 2 * segments * segment + max(65536, segment)}
 
 
 def checks():
@@ -149,6 +181,12 @@ def checks():
                 bad[rng.randrange(len(bad))] = bytes(32)
                 assert fold(i, pages, leaves[i], bad) != top
     assert leaf(CRC, bytes(64)) != leaf(SHA, bytes(64)) != node(bytes(32), bytes(32))
+    # Two full pages with equal entries have equal leaves and proofs. Accepting either position is correct (L1).
+    assert page_layout(CRC, 474, 1024) == (1, 237, 2)
+    twin = [leaf(CRC, bytes(948))] * 2
+    assert proof(0, twin) == proof(1, twin) and fold(0, 2, *(twin[0], proof(1, twin))) == root(twin)
+    for pages in range(1, 400):
+        assert proof_total(pages) == sum(proof_length(i, pages) for i in range(pages))
     trials = 0
     for _ in range(200000):
         budget = rng.choice((rng.randrange(112, 400), rng.randrange(112, 5000), rng.randrange(112, 2**32)))
@@ -171,6 +209,26 @@ def checks():
             top = max_count(kind, budget)
             if top < 2**61 and not inline(kind, top, budget):
                 assert page_layout(kind, top, budget) and not page_layout(kind, top + 1, budget)
+    # First budgets that can carry each paged form, and combinations that must be rejected (M1).
+    paged_crc = [(b, n) for b in range(112, 234) for n in range((b - 112) // 4 + 1, 80) if feasible(n, 1, b)]
+    assert paged_crc[0] == (233, 31) and {b for b, _ in paged_crc} == {233}
+    assert page_layout(CRC, 31, 233) == (0, 48, 1) and page_layout(SHA, 31, 233) == (4, 2, 16)
+    paged_sha = [(b, n) for b in range(112, 121) for n in range(2, 40) if feasible(n, 1, b) and not inline(SHA, n, b)]
+    assert paged_sha[0] == (120, 2) and page_layout(SHA, 2, 120) == (0, 2, 1)
+    assert not feasible(9, 1, 144) and not feasible(17, 1, 232) and feasible(16, 1, 232)
+    for b in range(144, 3000):  # a paged CRC-32C list always comes with a paged recovery list
+        assert (b - 112) // 4 >= (b - 64) // 32
+    assert page_frame(SHA, 2, 120, 0) == 105 and page_frame(CRC, 57, 265, 1) == 109
+    exact = {1024: (1431183477, 21627567837), 4096: (121273721, 997852544), 65536: (6584129, 52749014),
+             183929: (2337909, 18711734), 1048576: (409728, 3277444)}  # Codex's independent totals, 100 GiB
+    for b, totals in exact.items():
+        n = chunk_count(100 * 2**30, b - 40)
+        assert (list_wire(CRC, n, b)[4], list_wire(SHA, n, b)[4]) == totals
+    # A larger chunk is not always cheaper to keep: it can switch the offer from a root to a full list (M3).
+    size = 1071252576
+    assert [112 + 4 * n if inline(CRC, n, 65536) else 144 for n in (chunk_count(size, c) for c in (65496, 65495))] \
+        == [65536, 144]
+    assert 32 * L_MAX > 2**64 and L_MAX + 40 * L_MAX > 2**64  # estimates need a checked "too large" answer
     assert feasible(100 * 2**30, 984, 1024) and feasible(0, 1, 112) and not feasible(L_MAX, 1, 143)
     assert feasible(L_MAX, 2008, 2048) and feasible(L_MAX, 65496, 65536)
     print(f"check_layout: ok ({trials} paged layouts, proofs for 1..69 pages plus power-of-two edges)")
@@ -183,6 +241,15 @@ def human(n):
         n /= 1000
 
 
+def rolling_requests(n, budget):
+    """Fewest chunk requests when the receiver holds one CRC-32C page at a time (ignores 8-chunk alignment)."""
+    if inline(CRC, n, budget) or (layout := page_layout(CRC, n, budget)) is None:
+        return ceil_div(n, 8 * (budget - 41))
+    _, entries, pages = layout
+    last = n - (pages - 1) * entries
+    return (pages - 1) * ceil_div(entries, 8 * (budget - 41)) + ceil_div(last, 8 * (budget - 41))
+
+
 def tables():
     print("| B | Largest C | Draft 2 cap (C = B−36) | Draft 3 cap | What binds |\n|---:|---:|---:|---:|---|")
     for b in BUDGETS:
@@ -192,7 +259,7 @@ def tables():
         print(f"| {b:,} | {b-40:,} | {human(old)} | {human(cap)} | "
               f"{'2^61−1 length bound' if cap == L_MAX else 'recovery page proof depth'} |")
     print("\n| Object | B | N | CRC-32C list (form, pages, wire) | SHA-256 list (form, pages, wire) | "
-          "DATA framing | Chunk-request frames | V bitmap |\n|---|---:|---:|---|---|---:|---:|---:|")
+          "DATA framing | Chunk requests, dense / one page at a time | V bitmap |\n|---|---:|---:|---|---|---:|---:|---:|")
     for name, size in (("1 MiB", 2**20), ("1 GiB", 2**30), ("100 GiB", 100 * 2**30), ("10 TiB", 10 * 2**40)):
         for b in BUDGETS[2:]:
             c, n = b - 40, chunk_count(size, b - 40)
@@ -202,7 +269,7 @@ def tables():
                 cells.append("does not fit" if form == "none" else f"inline, {human(wire)}" if form == "inline"
                              else f"{p:,} × {e:,} (d={d}), {human(wire)} = {100*wire/size:.2g} %")
             print(f"| {name} | {b:,} | {n:,} | {cells[0]} | {cells[1]} | {100*40/c:.2g} % | "
-                  f"{ceil_div(n, 8*(b-41)):,} | {human(ceil_div(n, 8))} |")
+                  f"{ceil_div(n, 8*(b-41)):,} / {rolling_requests(n, b):,} | {human(ceil_div(n, 8))} |")
 
 
 if __name__ == "__main__":
