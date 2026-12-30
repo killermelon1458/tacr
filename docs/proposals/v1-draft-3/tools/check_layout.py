@@ -5,7 +5,6 @@ This is a design calculator, not a TACR implementation: it has no engine, storag
 Usage: check_layout.py          run the checks
        check_layout.py --tables print the Markdown tables used in DESIGN.md
 """
-import functools
 import hashlib
 import random
 import sys
@@ -118,13 +117,14 @@ def page_frame(kind, n, budget, i):
     return 41 + 32 * proof_length(i, pages) + WIDTH[kind] * count
 
 
-@functools.lru_cache(None)
 def proof_total(pages):
-    """Sum of proof_length over all pages, without visiting them."""
-    if pages <= 1:
-        return 0
-    k = split(pages)
-    return pages + proof_total(k) + proof_total(pages - k)
+    """Sum of proof_length over all pages: one step per bit of the page count, and nothing is remembered."""
+    total = 0
+    while pages > 1:
+        k = split(pages)  # a perfect left subtree of k pages needs k*log2(k) siblings inside itself
+        total += pages + k * (k.bit_length() - 1)
+        pages -= k
+    return total
 
 
 def list_wire(kind, n, budget):
@@ -143,8 +143,9 @@ def tree_bytes(kind, n, budget):
     return 0 if inline(kind, n, budget) else 32 * (2 * page_layout(kind, n, budget)[2] - 1)
 
 
-def plan(length, chunk, budget, role, staging_copies=0, payload_in_memory=False, slots=1, segment=4096):
-    """Conservative reservation for one transfer (STORAGE_AND_RESOURCES.md section 3). None: no valid layout."""
+def plan(length, chunk, budget, role, staging_copies=0, payload_in_memory=False, slots=1, segment=4096, native=0):
+    """Conservative reservation for one transfer (STORAGE_AND_RESOURCES.md section 3). None: no valid layout.
+    native: what the library measured for its own objects and adapter buffers; the format cannot tell."""
     if not feasible(length, chunk, budget):
         return None
     n = chunk_count(length, chunk)
@@ -154,11 +155,12 @@ def plan(length, chunk, budget, role, staging_copies=0, payload_in_memory=False,
     if role == "sender":
         bits = n + count[CRC] + count[SHA]
         lists = 4 * n + tree_bytes(CRC, n, budget)
-        return {"payload": 0, "pending_bits": bits, "recovery_list": 32 * n, "memory": 2 * budget + ceil_div(bits, 8),
+        return {"payload": 0, "pending_bits": bits, "recovery_list": 32 * n,
+                "memory": 3 * budget + ceil_div(bits, 8) + native,  # input, output, the page DATA is checked against
                 "metadata": offer + lists + 32 * n + tree_bytes(SHA, n, budget)}
-    segments = ceil_div(ceil_div(n, 8), segment) + ceil_div(ceil_div(max(1, count[SHA]), 8), segment)
+    segments = 2 * ceil_div(ceil_div(n, 8), segment) + ceil_div(ceil_div(max(1, count[SHA]), 8), segment)  # V, U, K
     payload = length * (1 + staging_copies)
-    memory = (3 + slots) * budget + 4 * segment  # input, output and recovery frames, held pages, segments
+    memory = (3 + slots) * budget + 6 * segment + native  # input, output and recovery frames, held pages, segments
     return {"payload": payload, "memory": memory + (payload if payload_in_memory else 0),
             "metadata": offer + recovery + 2 * segments * segment + max(65536, segment)}
 
@@ -185,8 +187,9 @@ def checks():
     assert page_layout(CRC, 474, 1024) == (1, 237, 2)
     twin = [leaf(CRC, bytes(948))] * 2
     assert proof(0, twin) == proof(1, twin) and fold(0, 2, *(twin[0], proof(1, twin))) == root(twin)
-    for pages in range(1, 400):
+    for pages in range(1, 1200):
         assert proof_total(pages) == sum(proof_length(i, pages) for i in range(pages))
+    assert proof_total(2**61 - 1) > 2**63  # still immediate at the largest count, and needs a checked "too large"
     trials = 0
     for _ in range(200000):
         budget = rng.choice((rng.randrange(112, 400), rng.randrange(112, 5000), rng.randrange(112, 2**32)))

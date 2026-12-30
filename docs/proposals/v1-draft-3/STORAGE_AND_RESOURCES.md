@@ -17,13 +17,15 @@ Documentation MUST NOT present one as another. Reaching a configured limit is a 
 
 A receiver handles an incoming MANIFEST in this order:
 
-1. Bound the actual frame and the declared B by the local frame limit.
+1. Check the **actual** frame length against the local frame limit. This applies to every message.
 2. Validate the scalars, both list forms and the tag without copying a list (PROTOCOL.md section 5.6).
-3. If the key is known, classify the offer as identical or conflicting and stop. New-offer quotas do not apply.
-4. Check the quota for pending offers, by count and by total octets. Keep the exact frame, or a stable reference to it.
-5. Report the offer and its size estimate to the application, which decides.
+3. If the key is known, classify the offer by the table in PROTOCOL.md section 5.6 and stop. Neither the declared B nor
+   new-offer quotas apply.
+4. Refuse a new offer whose **declared** B exceeds the local frame limit.
+5. Check the quota for pending offers, by count and by total octets. Keep the exact frame, or a stable reference to it.
+6. Report the offer and its size estimate to the application, which decides.
 
-Acceptance uses the live offer handle. In one step it computes the reservation (section 3), checks it against the
+Acceptance checks the declared B again. It uses the live offer handle. In one step it computes the reservation (section 3), checks it against the
 per-transfer limits **and** what remains of the shared budgets, reserves it and commits the transfer. Two acceptances at
 the same moment can never both take the last of a budget. A sender does the same before OFFERED.
 
@@ -37,8 +39,24 @@ to enforce. Everything else feeds into these numbers.
   must work when the disk is full, so the space for its record is part of the original reservation.
 - **Storage running out later** pauses the transfer with its valid progress intact. The application frees space and
   resumes, or cancels. A reservation is bookkeeping; it does not guarantee free disk space.
-- **After a restart**, each restored transfer reserves again, reading its record in bounded steps. If a limit was lowered
-  and it no longer fits, it is paused, not deleted. Its obligations and its record remain.
+### After a restart: count first, then admit
+
+What a restored transfer already occupies is a fact, not a request. It is charged whether or not it fits.
+
+1. **Inventory.** Before admitting or preparing anything new, read every record that uses the shared budgets, in bounded
+   steps: active and terminal transfers, unresolved intents (section 5.4), hand-overs and unfinished cleanup, in **every**
+   context that shares them. Charge what each one occupies or may occupy, **even above the limit**. If the adapter cannot
+   say how much is allocated, charge the full reservation. A commit whose outcome is unclear is charged until it is resolved.
+2. **Resume.** A restored transfer asks only for what it needs *in addition*: memory, and storage not yet allocated. If that
+   does not fit, it is paused, not deleted, and what it occupies stays charged.
+3. **Admit.** While a budget is over its limit, nothing new that needs it is admitted.
+
+A context that is opened later is inventoried and charged before it is used. Until then, a library that knows of it keeps
+admission closed.
+
+**Cleanup that can never finish**, for example on a volume that no longer exists, stays charged until the application
+explicitly writes it off. The library refuses this while the storage can be reached. The write-off is recorded, and the engine
+never touches that name again: anything left there belongs to the application.
 
 ## 3. Size estimate and reservation
 
@@ -72,19 +90,20 @@ are conservative upper bounds, and a library may simply round up.
 | Budget | Receiver | Sender |
 |---|---|---|
 | Payload storage | L, times 2 if the adapter stages and copies. Space in a file the application supplied is reported separately, not counted twice | 0, or L if the source is copied first |
-| Metadata storage | MANIFEST, RECOVERY_MANIFEST, two copies of the V and K segments, the journal at its largest, retained pages if any, and one cleanup record | MANIFEST, both lists and both trees |
-| Memory | One input, one output and one recovery frame, each held page, and the segments in use. Add L for a memory store | Two frames and the pending set (or its storage-backed segments) |
+| Metadata storage | MANIFEST, RECOVERY_MANIFEST, two copies of the V, U and K segments, the journal at its largest, retained pages if any, and the publishing and cleanup records | MANIFEST, both lists and both trees, the recovery commitment, and the pending set if it is kept in storage |
+| Memory | One input, one output and one recovery frame, each held page, the segments in use and the bounded set of outstanding requests. Add L for a memory store | One input and one output frame, the page that DATA is checked against, and the pending set. If the set is kept in storage, only the segments loaded, but then the whole set is charged to metadata storage |
+| Both | What the library and the adapter use for their own objects and buffers, as measured (`native` in the tool) | The same |
 
 For one 100 GiB transfer, as computed by `plan()` in [tools/check_layout.py](tools/check_layout.py):
 
 | B | Receiver memory | Receiver metadata | Sender memory | Sender metadata | of which recovery list and tree |
 |---:|---:|---:|---:|---:|---:|
-| 1,024 | 20 KB | 32.8 MB | 16.5 MB | 5.42 GB | 4.89 GB |
-| 65,536 | 279 KB | 492 KB | 336 KB | 59.1 MB | 52.5 MB |
-| 183,929 | 752 KB | 221 KB | 441 KB | 21.0 MB | 18.7 MB |
+| 1,024 | 28.7 KB | 60.1 MB | 16.5 MB | 5.42 GB | 4.89 GB |
+| 65,536 | 287 KB | 910 KB | 402 KB | 59.1 MB | 52.5 MB |
+| 183,929 | 760 KB | 369 KB | 625 KB | 21.0 MB | 18.7 MB |
 
-These are calculated from the format with one held page and 4 KiB segments. They leave out native object overhead, which
-each library must measure and add. The 1 KiB row shows why very small messages are a poor choice for very large files.
+These are calculated from the format with one held page, 4 KiB segments and pending bits in memory. They leave out native
+object overhead, which each library must measure and add. The 1 KiB row shows why very small messages are a poor choice for very large files.
 
 What is charged is the actual representation. A window of 8.4 million adjacent chunks fits one 1 MiB frame as a bitmap,
 while a set of 8.4 million separate integers would use far more. Pending work must therefore be stored as bitmaps.
@@ -125,14 +144,23 @@ values for each language and each kind of store, and address these points:
 | Capability | If missing |
 |---|---|
 | Write at an offset, and read back | Needs private staging, then a copy. The adapter declares the doubled space |
-| **Durable data:** a flush after which bytes survive | Cannot be used for an engine-guaranteed result |
-| **Durable names:** a flush after which a created or renamed file keeps its name | Same |
-| **Publish without replacing:** one atomic step that fails if the final name exists | Same, unless the application explicitly allows replacement |
-| Bounded damage from an interrupted write | Allowed. A restore rechecks more (PROTOCOL.md section 6.4) |
+| **Durable data:** a flush after which bytes survive | No engine-guaranteed result |
+| **Durable names:** a flush after which a created, renamed or removed name keeps its state | Same |
+| **Publish without replacing:** one atomic step that fails if the final name exists | Same. There is no "check, then rename" and no option to replace |
+| **Failures covered:** process death only, or power loss too. The state store declares this as well | Same, unless both cover power loss |
+| **Ownership:** a *private namespace* that nothing but the engine writes to, or a *strong identity* | No engine-created staging |
+| **Damage evidence** that survives the process and is kept until a restore commits. A failure model in which a write cannot affect other bytes needs no stored evidence | Allowed. Every validated chunk is in doubt after an unclean stop |
+| **Stable reads:** can read what is really on durable storage | Allowed. Checked bytes are written again and flushed |
+| **Safe repeat:** after a failed flush, a later successful one covers the earlier changes or fails too | Allowed, and the normal case. Section 5.3 applies |
 
-Each adapter also states the failure it covers: process death only, or power loss as well. That statement is what the
-engine reports. TACR never claims more than the adapter does. Whether a real disk honours a flush is outside TACR and
-needs separate evidence for each platform.
+- A **strong identity** survives restarts and remounts and is never given to another file while a record refers to it. A
+  device and inode number is *weak*: it can be reused as soon as the file is deleted.
+- A **weak identity** is enough to continue only after the whole-object SHA-256 has been computed again. It is never enough to
+  delete or write a file. Comparing two names that both exist at this moment is reliable even so.
+- An unusual or random name is not proof of ownership. It only makes accidents unlikely.
+
+TACR never claims more than the adapter declares. Whether a real disk honours a flush is outside TACR and needs separate
+evidence for each platform. Calling the functions successfully proves nothing: on a memory file system they all succeed.
 
 ### 5.2 Who guarantees the result
 
@@ -140,64 +168,124 @@ The application chooses one at acceptance:
 
 | Policy | VERIFIED and COMPLETE follow | Refused at acceptance if |
 |---|---|---|
-| **Engine-guaranteed** | All steps in section 5.3 | The adapter lacks durable data, durable names or publish without replacing |
-| **Application hand-over** | The application takes the verified object and confirms that it holds it durably | Never; this works with any adapter, including memory |
+| **Engine-guaranteed** | All steps in section 5.4, against power loss | The adapter lacks durable data, durable names, publish without replacing, power-loss coverage or ownership |
+| **Application hand-over** | The application takes the verified object and confirms that it holds it durably (section 5.6) | Never; this works with any adapter, including memory |
 
-There is no fallback from the first to the second, and none from publish-without-replacing to "check, then rename". A
-memory store can use only the second. That changes today's behavior: both libraries now send COMPLETE as soon as a memory
-transfer verifies, after which the sender may delete its source.
+There is no fallback from the first to the second. A memory store can use only the second. That changes today's behavior:
+both libraries now send COMPLETE as soon as a memory transfer verifies, after which the sender may delete its source.
 
-After a restart, an unconfirmed hand-over is offered to the application again. Its own step must therefore be safe to repeat.
+### 5.3 When a flush fails
 
-### 5.3 Engine-guaranteed steps
+A system may report a failed flush once, drop the changes, keep showing them to readers, and succeed on the next flush. So:
+
+- A failed flush makes **everything it covered** uncertain. A later success proves nothing about it.
+- **Repeat the operation, then the flush.** Write the bytes again; make the name change again. If that is not possible, stop
+  and pause. Repeating only the flush is allowed only if the adapter declares *safe repeat*.
+- A flush whose success is not in the durable record counts as failed. After a restart nobody knows how it ended.
+- **Record the intent first.** Before creating, removing or changing a name, commit which name and what for. Otherwise a stop
+  in the middle leaves something that no record explains.
+- Never delete a file that may be the last good copy on the strength of a name whose flush failed.
+
+| Operation | How it is repeated |
+|---|---|
+| Payload write | Read, check, write the same bytes, flush. A chunk that was not in V is simply requested again |
+| New staging file | Create another one under a new recorded name |
+| Final name | Record that a repeat is starting. Take the name back (remove the second link, or rename to the recorded private name), publish again, flush. Nobody was told about the name yet |
+| Removal in a private namespace | Create the name again, remove it, flush |
+| Removal elsewhere | Do not repeat. Report the name as possibly left over |
+| State store commit | Section 6.1 |
+
+### 5.4 Engine-guaranteed steps
 
 At acceptance:
 
-1. Record a unique private staging name, before creating the file. A crash can then leave an orphan but never an
-   unknown one.
-2. Create the file exclusively, flush its directory and record the file's identity with the accepted transfer.
+1. Commit an **intent**: a new private staging name and its reservation.
+2. Create the file exclusively. If the name exists, leave that file alone and start again with another name. Flush the
+   directory.
+3. Commit the accepted transfer with the file's identity. The intent is now resolved.
 
 After the last chunk:
 
-3. Flush the data and length, then run the whole-object SHA-256 on the flushed bytes. Close the file to engine writes.
-4. Commit PUBLISHING with both names, the file identity and the length.
-5. Publish under the final name in one atomic step that cannot replace another file.
-6. Flush every directory involved.
-7. Confirm that the final name still refers to the recorded file with the recorded length.
-8. Commit VERIFIED. Only now may the result be reported and COMPLETE sent.
-9. Remove the staging name if the publish method left one. This is a recorded, repeatable cleanup.
+4. Flush the data and length, then run the whole-object SHA-256. Close the file to engine writes.
+5. *Only an adapter that stages elsewhere and copies:* record a second private name on the destination volume as in steps 1–2,
+   copy, flush, and run the whole-object SHA-256 on **the flushed copy**. The copy is the file used from here on. The first
+   file is kept until VERIFIED.
+6. Commit PUBLISHING with every name, the file identity and the length. This commit is always made.
+7. Publish under the final name in one atomic step that cannot replace another file.
+8. Flush every directory changed since the last successful flush.
+9. Confirm that the final name refers to the recorded file with the recorded length.
+10. Commit VERIFIED. Only now may the result be reported and COMPLETE sent.
+11. Remove what is left of the staging files, after committing the removal. If the final name no longer refers to the
+    file, keep the staging file and report it: it may be the last copy, and the application decides.
 
-An adapter that writes directly in a private final location skips steps 4–5 but not the flush, the check or the commit.
+An adapter that writes **in place**, into a file or range that the application supplied, does steps 4, 6, 9 and 10 only. The
+application guarantees that the name itself is already durable. Partial content is visible, a cancellation leaves it as it is,
+and the engine never deletes it.
 
-**After an interruption in PUBLISHING**, look at the names. A name is *ours* only if it refers to the recorded file.
+**A stop between steps 1 and 3** leaves an intent and perhaps a file. In a private namespace the engine deletes that name.
+Elsewhere it cannot know whose file it is, even with a strong identity, because none was recorded: it leaves the file, reports
+it and keeps its space charged until the application decides.
+
+### 5.5 Continuing PUBLISHING after an interruption
+
+First resolve doubt about the content (PROTOCOL.md section 6.4). Then look at both names. A name is *ours* if it refers to the
+recorded file by the rules in section 5.1.
 
 | Staging name | Final name | Action |
 |---|---|---|
-| Ours | Absent | Repeat from step 5 |
-| Ours or absent | Ours | Repeat from **step 6**. A visible name does not prove that the directory was flushed |
-| Ours | Someone else's | Pause with a name conflict. The application supplies another name or cancels |
-| Not ours | Not ours | Fail with a storage error. Never adopt or delete the other file |
+| Ours | Absent | Continue from step 7 |
+| Ours, absent or someone else's | Ours | No successful flush is recorded, so repeat the publication (section 5.3), then step 8. Leave someone else's file alone and use a new recorded name instead |
+| Ours | Someone else's | Pause with a name conflict. The application cancels, or supplies another name, which is **committed before it is used** |
+| Absent or someone else's | Absent or someone else's | Fail with a storage error. Never adopt or delete the other file |
+| Either cannot be read | | Pause and change nothing |
 
-If the identity or content is in doubt, run the whole-object SHA-256 again before continuing. A failed flush, including a
-failed directory flush, pauses the transfer; resuming repeats it. PROTOCOL.md section 6.5 covers cancellation.
+PROTOCOL.md section 6.5 covers cancellation, including storage that cannot be read. If a final name was ever taken back for a
+repeat, its absence does not prove that it is gone, so a cancellation then reports "output may exist".
 
-Cleanup deletes only a file that the engine created, checked against the recorded identity. It never deletes a file the
-application owns or an output that is already visible.
+### 5.6 Application hand-over
 
-### 5.4 Standard adapters
+The engine commits a **hand-over reference** with PUBLISHING. It names this incarnation of the transfer and never matches
+another one. Then:
+
+1. The engine offers the verified object with its reference. The offer may be repeated, also after a restart.
+2. The application takes the object, by copying it or by renaming the engine's file. It makes its copy durable and
+   records the reference durably with it.
+3. The application confirms with the reference. The engine commits VERIFIED, then sends COMPLETE.
+
+- **After a restart the engine asks first:** "do you hold this reference?" Yes counts as the confirmation. No means that it
+  is offered again. Without an answer it waits. Only after a No may it examine its own copy; if that is missing or damaged, the
+  transfer fails, because an object that was once offered is not reopened for repair.
+- **Confirming twice** is harmless.
+- **After ABANDONED or FAILED** a confirmation returns "too late, the sender was not told". The application may keep its copy.
+  The sender still has its source.
+- **An unknown reference** returns "unknown".
+- **Cancelling** a transfer that was offered ends the offer. The engine then deletes only its own copy.
+
+| Engine state store | What can be promised |
+|---|---|
+| Durable | The reference, VERIFIED, M and B survive a restart, so a lost COMPLETE is repeated and an unconfirmed offer is made again |
+| Volatile | COMPLETE is still sent only after a confirmation, so it is always true. But a restart forgets the transfer: a lost COMPLETE is **not** repeated, and the sender's next offer looks new. The application must recognize the object itself. The library reports this mode as not resumable |
+
+Hand-over finishes only if the application eventually confirms or abandons.
+
+### 5.7 Standard adapters
 
 | Adapter | Behavior |
 |---|---|
 | File source | Opens read-only and records identity, size and modification time; a change is SOURCE_CHANGED. Python already does this. Kotlin checks length and content only and should record more where the platform allows |
-| Staged file destination (default) | Private file on the same file system as the destination, published as in section 5.3 |
+| Staged file destination | Private file on the same file system as the destination, published as in section 5.4 |
 | In-place destination | A caller-supplied file or range. Partial content is visible, so the application must accept that explicitly |
 | Caller-supplied adapter | Anything meeting the interface, for example an Android document provider with a seekable descriptor. Usually needs application hand-over |
+
+**Publishing without replacing must be qualified on each platform** before the staged destination becomes a default there.
+Python 3.12 has no such rename, and Java's `ATOMIC_MOVE` replaced an existing file in a test on Linux. A hard link followed by
+removing the staging name works where links are allowed. Android was not tested.
 
 Where possible the payload is written once, at its final offsets, in the file that becomes the output. Engine code sees
 only the byte-range interfaces. An adapter may use a database for payloads if it chooses; the engine does not
 depend on files.
 
-### 5.5 Python's SQLite payload storage
+### 5.8 Python's SQLite payload storage
 
 `SQLiteStore` keeps payloads in BLOBs, caps objects at 64 MiB, needs 10–11 disk flushes per chunk, and requires a copy to
 get a file out. The owner favors retiring this built-in path. It stays until all of these are done in stage 4:
@@ -214,28 +302,50 @@ SQLite metadata and the backend-neutral adapter interface remain.
 Both libraries now redo work proportional to N for each chunk. The replacement must keep Draft 2's rule that durable
 bytes come before the bit that claims them.
 
+### 6.1 What any implementation must guarantee
+
+1. **Whole checkpoints.** V, U, K, the phase and the recovery identity change together or not at all. At every moment at least
+   one complete acknowledged checkpoint is durable. Its parts are durable before the header that names them, and the
+   previous one is reclaimed only after the new header is durable.
+2. **Losing a record only forgets work.** Between checkpoints, records may only add: "chunk validated" (into V, out of U) and
+   "page checked". Taking a chunk out of V, or changing the phase, always writes a checkpoint. If a clear were a record and
+   that record were lost, a damaged chunk would count as valid again.
+3. **An unclear commit is settled first.** If a commit or append fails, or its outcome is unknown, the engine closes the
+   transfer. Before it touches the destination again it writes a new checkpoint from what it knows to be good, without the
+   unclear change. Otherwise the record may turn up later and vouch for bytes that were overwritten since.
+4. **Never go back silently.** If the newest acknowledged checkpoint cannot be read, or that cannot be excluded, an older one
+   is not used as it stands: it may contain bits that were cleared since. Either refuse with a storage error, or restore from
+   it with V and K empty, **every chunk in U**, and phase REPAIR if it holds a recovery list, otherwise RECEIVING. The second is
+   allowed only if the publishing record shows that no publication or hand-over was started. Nothing is deleted.
+5. **Damage is reported.** A record that is found damaged is reported, even though rule 2 makes it harmless.
+6. **Bounded cost.** One accepted chunk costs a constant amount of record keeping. No step rewrites or scans a whole bitmap,
+   or a whole index of segments. All parts, resident or not, are charged (section 3.2).
+
+The format is free: it is never exchanged between implementations.
+
+### 6.2 One way to do it (not required)
+
 | Part | Contents | Written |
 |---|---|---|
 | Immutable record | Manifest, destination binding, format version, transfer incarnation | Once |
-| Checkpoint | Generation number, phase, recovery tag and root or list, and fixed segments of **V and K**, each with a checksum | Replaced as a whole: new segments first, then the header that names them |
-| Journal | "Chunk validated" and "page checked" records, each with incarnation, checkpoint generation, sequence number and checksum | Appended |
+| Publishing record | Intents, names, file identity, hand-over reference | Before each step that needs it (section 5) |
+| Checkpoint | Generation number, phase, recovery tag and root or list, and fixed segments of V, U and K, each with a checksum | New segments, flush, header, flush. Then the old generation may go |
+| Journal | "Chunk validated" and "page checked" records with incarnation, generation and checksum | Appended |
 
-**The journal only ever adds.** Clearing a bit or changing the phase always writes a new checkpoint. This one rule makes
-damage safe. If a clear were a journal record and that last record were lost, a damaged chunk would count as valid
-again. When records only add, losing any of them merely causes a chunk to be fetched or a page to be checked again.
-
-- **Replay:** start from the checkpoint and apply records of the same incarnation and generation, in sequence. Stop at
-  the first record that is invalid. A torn last record is normal. An invalid record with valid ones after it is storage
-  damage: report it and run the restore procedure.
+- **Replay:** start from the checkpoint and apply the intact records of the same incarnation and generation. Their order does
+  not matter. Sequence numbers are useful for noticing a missing record; safety does not depend on them.
 - **Page checks:** a check that clears bits commits the clears and the new K together as a checkpoint. A check that
   clears nothing appends one K record.
+- **Uncertain chunks** that fail their recheck need no record. If that is forgotten, they are checked again.
 - **Folding:** when the journal reaches a fixed size, write a new checkpoint of only the segments that changed, then start
   a new journal. Records of an older generation are ignored, so a crash between the two steps is harmless.
-- **Cost:** a commit appends one record. A fold touches at most one segment per record. Counts and "next missing chunk" use
-  a total per segment. No step rewrites or scans the whole bitmap.
-- **Databases:** one transaction that updates the affected segments is an equivalent implementation.
+- **A torn new header** looks like a damaged acknowledged one. Treating both by rule 4 is safe and costs a local recheck. A
+  store that can tell them apart may use the older checkpoint normally.
+- **Databases:** one transaction that updates the affected rows is an equivalent implementation.
 - **Old stores:** Draft 2 records are never reinterpreted. A new version refuses them with a clear reason and leaves them in
   place (PLAN.md section 3).
+
+### 6.3 Flush policy
 
 **Strict** mode, with every accepted chunk durable before it is reported, stays the default. The batched and volatile
 policies remain in the separate [persistence proposal](../../design/CONFIGURABLE_PERSISTENCE.md), which is not approved.

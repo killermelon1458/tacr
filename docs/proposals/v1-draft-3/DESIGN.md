@@ -14,7 +14,8 @@ message grows with the object.
 |---|---|---|
 | Accidental corruption in transit | Frame CRC-32C, then the page's root check or the chunk's CRC-32C | Item dropped and requested again |
 | Page mixed up, stale or from another transfer | Root check at that exact index | Rejected, unless its content is identical |
-| Sender's stored list no longer matches its root | The sender checks each entry against its committed root before use | The sender pauses. If it sent such a page anyway, the receiver would reject it and the application's deadline would end the transfer |
+| Sender's stored CRC-32C or recovery list was damaged | The sender checks each page or inline list against its committed root or tag before sending it, and never derives a new root from a stored list | The sender pauses, and the application may allow one new pass. No second, conflicting list is ever sent |
+| Stored bytes change after they were verified | Damage evidence, then the whole-object SHA-256 before publication continues | Repaired while the object is private, otherwise a storage failure. Matching CRC-32Cs never overrule the whole digest |
 | Source changed after the offer | CRC-32C check against the committed list before each DATA; full check in the recovery job; whole-object SHA-256 at the receiver | SOURCE_CHANGED, or a failure at the receiver. Never false success |
 | Sender's list is consistent but wrong for the data | Sender's CRC check before each DATA; whole-object SHA-256 at the receiver | Explicit failure, never false success |
 | Attacker can alter messages; offer not authenticated | **Nothing in TACR** | Attacker can substitute the whole object. The application must authenticate the channel |
@@ -81,14 +82,21 @@ audit showed that this can refuse the same chunk forever, because repeated old r
 
 At 100 GiB the set is 205 KB with 64 KiB messages and 16.5 MB with 1 KiB messages.
 
-**Keeping pages at the receiver.** The first version tied a page to the current selection. An application that kept changing
-its selection could discard every chunk it asked for. Three fixes were considered:
+**Keeping pages at the receiver.** The first version tied a page to the current selection, so an application that kept
+changing its mind could discard every chunk it asked for. The second version kept every page until it had produced something,
+whatever was selected. That stopped a transfer for ever when the application jumped elsewhere: the old page had no selected
+chunk to request, and the new page had no place.
 
 | Option | Verdict |
 |---|---|
-| **Keep a page until it has produced something** | **Chosen.** One flag per held page. Every release follows real progress, so it ends. The application can still change direction |
-| Keep a page until all its chunks are done | Simpler, but one page can cover 1 GB, so a media player could not jump elsewhere for a long time |
+| **A page stays while it has selected work or owes an answer** | **Chosen.** An unasked page is free at once. An asked page repeats one request until it is answered, unless the application gives the answer up |
+| Keep every page until it has produced something | Rejected: the deadlock above |
+| Drop a page as soon as it is not selected | Rejected as the default: an application that changes after every request never keeps a chunk. Available as "supersede" |
+| Keep a page until all its chunks are done | One page can cover 1 GB, so a media player could not jump elsewhere for a long time |
 | Require enough memory for all pages | Gives up bounded memory |
+
+The default asks for at most one chunk per held page that the application no longer wants. That is the price of never
+throwing away an answer that is already on its way. It is stated in the selection call, not hidden.
 
 ### 3.4 Field widths
 
@@ -127,12 +135,40 @@ optional and is now **left out of Draft 3 and its first qualification**. It chan
 later. It would then need: exact subtree ranges including odd tails, every covered chunk in V, a stable snapshot of the
 bytes, results that only ever add to K and never to V, limits on repeated reads, and its own tests.
 
+### 3.7 Bytes in doubt after a crash
+
+| Option | For | Against | Verdict |
+|---|---|---|---|
+| Clear every chunk that cannot be rechecked at once | One bitmap fewer | A crash can cost all progress: up to 107 GB sent again for 100 GiB at 64 KiB | Replaced |
+| **Keep them as "uncertain" and recheck them when their page is there** | Only damaged bytes are sent again | One more bit per chunk (205 KB for 100 GiB at 64 KiB), the pages (6.6 MB) and one local read | **Chosen by the owner** |
+
+Bytes that pass are written again unless the adapter can read stable storage. Otherwise a chunk that exists only in the
+system's cache could be declared durable. For an adapter whose writes cannot affect other bytes nothing is in doubt, so
+none of this work arises.
+
+### 3.8 Damage found before publication
+
+An object can be damaged between its final check and its publication. Until something is visible, no COMPLETE was sent and the
+sender still has its source, so the transfer returns to RECEIVING or REPAIR through the same restore rule as the verification
+phases. This adds no state. Once a name is visible or the application was offered the object, somebody may already be using
+it, so the transfer fails instead.
+
+### 3.9 Rules that were tested for removal
+
+| Rule | Result | Decision |
+|---|---|---|
+| Accept repair DATA only after its page is in K | Not needed for safety. An exhaustive search of a small repair (`kreq`) finds the same results with and without it | Kept. It costs one condition, and no chunk is written while its page is being checked |
+| Sequence numbers in the journal | Not needed for safety, because records only add. The model loses and reorders records (`records`) | No longer required, only recommended for noticing damage |
+| Prescribed bitmap layout, journal format and segment size | They do not affect interoperability | Replaced by required guarantees; the layout is one example |
+
 ## 4. Conflicts found in existing requirements
 
 | Conflict | Resolution |
 |---|---|
 | AGENTS.md section 6 required each manifest to fit one message, and section 7 deferred pagination | Changed by the owner's 2026-12-29 approval; see [decision 0003](../../../decisions/0003-draft3-paged-lists-and-windowed-requests.md) |
-| Draft 2 restore rechecks chunks against the CRC-32C list, which may no longer be held | A chunk that cannot be rechecked is cleared, before any progress is shown. PROTOCOL.md section 6.4 |
+| Draft 2 restore rechecks chunks against the CRC-32C list, which may no longer be held | A chunk in doubt leaves V before any progress is shown, and returns only after its page was fetched and its bytes were checked. PROTOCOL.md section 6.4 |
+| Draft 2 says "do not add app-unselected bits" to a request, but a page that owes an answer must be able to repeat its request | One narrow exception, at most one chunk per held page, documented in the selection call and avoidable with "supersede". PROTOCOL.md section 6.2 |
+| Draft 2 lets a failed flush pause and be retried, without saying what the retry must redo | The operation is repeated, not only the flush. STORAGE_AND_RESOURCES.md section 5.3 |
 | Draft 2 defines completion as durable but allows memory-only stores, which send COMPLETE today | COMPLETE needs engine-guaranteed durability or a confirmed application hand-over. PROTOCOL.md section 6.5 |
 | Draft 2 repair needs both the SHA-256 and the CRC-32C entry | SHA-256 alone decides in REPAIR |
 | Separate scan and repair phases would need the whole recovery list, or a second download of it | Phases merged; pages are checked one at a time |
@@ -204,14 +240,15 @@ C = B − 40. "Pages × entries (d)" describes a paged list. Percentages are of 
 |---|---|---|
 | Normal transfer | 1 full read to prepare, 1 to send | 1 full write, 1 read to verify |
 | Recovery adds | 1 full read, then the repaired chunks | Up to 2 more full reads (check, verify), plus the repaired chunks |
+| An unclean stop adds | Nothing, or 1 full read if a recovery list was lost | Only if the adapter cannot bound damage: 1 read of what was received, and 1 write of the same bytes if it cannot read stable storage |
 
 These figures assume that the sender kept its lists and trees and that no read or write had to be repeated. Draft 3 adds
 no full pass over the payload in a normal transfer. For 100 GiB at 64 KiB messages:
 
 | | Memory | On disk |
 |---|---|---|
-| Receiver | About 280 KB with one held page | About 0.5 MB; 6.6 MB more if it keeps the CRC-32C pages |
-| Sender | About 340 KB, including 205 KB of pending bits | 6.6 MB for the CRC-32C list; 52.5 MB more reserved for recovery |
+| Receiver | About 290 KB with one held page | About 0.9 MB; 6.6 MB more if it keeps the CRC-32C pages |
+| Sender | About 400 KB, including 205 KB of pending bits | 6.6 MB for the CRC-32C list; 52.5 MB more reserved for recovery |
 
 These are calculated from the format. Real memory use must be measured once it is implemented.
 
@@ -219,9 +256,12 @@ These are calculated from the format. Real memory use must be measured once it i
 
 - **The sender reserves space it will rarely use.** Room for the recovery list is set aside before the offer: 52.5 MB for
   100 GiB at 64 KiB messages, but 4.9 GB at 1 KiB.
-- **A crash can cost a paged transfer all its progress** if the storage cannot bound damage and no pages were kept. Keeping
-  the pages on disk avoids this.
-- **A one-slot receiver cannot switch pages freely.** It must gain at least one chunk first.
+- **A crash costs local work** if the storage cannot bound damage: reading, and usually rewriting, everything received so far.
+- **Changing pages has a price.** By default a page that was asked must answer once. With "supersede" the application can
+  waste everything it asks for.
+- **A failed directory flush makes the final name disappear for a moment**, because the publication is made again. The
+  transfer was not reported as complete at that point.
+- **Volatile engine state cannot repeat a lost COMPLETE after a restart.** This is stated, not solved.
 - **Lost pages cost a round trip** in which their chunks cannot be used. Requesting pages early hides most of it.
 - **A receiver that drops pages** downloads them again. That is its own choice of memory over bandwidth.
 - **Very small messages stay limited:** about 6.9 KB per object at 255 octets and 3.9 MB at 512. Such links should let

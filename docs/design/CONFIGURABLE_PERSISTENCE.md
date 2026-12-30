@@ -519,6 +519,13 @@ before every request would cancel most of the benefit of batching. If both are a
 | §11 item 5 | Remove "before handing off a request" |
 | §11 item 7 | Replace "at request handoff no chunk is pending" with "a request never includes a pending chunk" |
 | §12, P2 tests | Replace the "before request handoff" trigger test with one showing that a request handed off while chunks are pending excludes them |
+| §5.3, replay | Safety must not depend on sequence numbers. A damaged newest checkpoint is never replaced silently by an older one |
+| §5.3, failed barrier | Discarding P stays right, because its chunks are requested and written again. A repeated barrier alone must not publish them |
+| §5.3, unclear commit | Before the destination is written again, settle it with a new checkpoint that excludes the unclear batch |
+| §5.4 and §7.3, P3 | One barrier over the whole destination covers every write since acceptance. If it fails, or its success is not recorded, all of those chunks are uncertain: recheck them and write them again. A barrier after a restart does not make earlier writes durable by itself |
+| §7.3, content revalidation (D-4) | Adopted for Draft 3 as the uncertain set U, for every policy. Passing bytes are written again and flushed unless the adapter can read stable storage |
+| §5.5, attestation | Becomes the application hand-over with a recorded reference. A P4 store can send a true COMPLETE but cannot repeat it after a restart |
+| §5.2, durable completion | P1–P3 need adapters and a state store that cover power loss, not only process death |
 | §8 and D-2, volatile completion | Draft 3 requires the application hand-over and has no `complete_on_volatile_verify`. Adding it back would be a separate owner decision |
 
-The pending chunks' bytes, the flush order and the crash guarantees are otherwise unchanged.
+The flush order, bytes before bits, is unchanged.
