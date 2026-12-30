@@ -10,14 +10,14 @@ Each stage is reviewed separately and ends with its own evidence.
 | Stage | Work | Done when |
 |---|---|---|
 | 1. Specification and fixtures | Move the approved text into `spec/v1`; write new vectors; have the verifier derive results independently of the generator | Vectors pass, and an independent review finds no open defect |
-| 2. Wire and lifecycle | Python and Kotlin codecs, page assembler, windows, pending sets, incremental recovery, restore with uncertain chunks, PUBLISHING with application hand-over, selection rules, `estimate` and `reservation`. Default limits are proposed with measurements | Both suites and two-way interoperability pass. Limits stay modest |
-| 3. Progress records | Records that meet STORAGE_AND_RESOURCES.md section 6.1, strict mode, new versioned store format, setting a transfer aside | Cost per chunk is flat from 4 K to 1 M chunks; crash tests pass; each store shows that an interrupted commit leaves exactly one readable current state |
-| 4. File-backed payloads | Python file destination, capability checks, engine-guaranteed publishing in both libraries, publish-without-replacing and repeatable name flushes qualified on each platform including Android, then retiring Python's BLOB payloads | Crash tests pass at each publishing step; power-loss evidence for each adapter that claims it; no second copy, shown by disk use; old BLOB stores can be exported |
+| 2. Wire and lifecycle | Python and Kotlin codecs, windows, pending sets, stored pages, recovery in order with calculated pages, the crash rule, HELD, `estimate` and `reservation`, one engine counting itself. Default limits are proposed with measurements | Both suites and two-way interoperability pass. Limits stay modest |
+| 3. Records | Lifecycle record and saved progress that meet STORAGE_AND_RESOURCES.md section 6, checkpoint interval, new versioned store format, disposing of unreadable transfers | Cost per chunk is flat from 4 K to 1 M chunks; crash tests pass; the default interval is chosen from measurements |
+| 4. File destinations | Python file destination; **a tested value of R, or *no bound*, for each platform and storage type** including Android; then retiring Python's BLOB payloads | Crash and power-loss evidence for each value that is published; no second copy, shown by disk use; old BLOB stores can be exported |
 | 5. Large-file qualification | Real and simulated large runs, resource measurements, validated limits | The matrix below is reported with its environments |
 
-Stage 2 may first download all pages before requesting data. The wire rules are the same, but such a build must limit or
-spool the pages, work with incremental peers, and MUST NOT be reported as supporting incremental transfer. Kotlin's chunk counts are `Int` today and become `Long` in stage 2, which changes
-its API. The persistence proposal's batched and volatile policies are not part of these stages.
+Until stage 4 has evidence, adapters declare *no bound* or are marked as unqualified. Stage 2 may first download all pages before requesting data. The
+wire rules are the same, but such a build MUST NOT be reported as supporting incremental transfer. Kotlin's chunk counts are
+`Int` today and become `Long` in stage 2, which changes its API.
 
 ## 2. Tests
 
@@ -36,35 +36,31 @@ its API. The persistence proposal's batched and volatile policies are not part o
 - Exact wire totals for paged lists, compared with an independent calculation.
 - Draft 2 offers are rejected by Draft 3 and the reverse.
 
-### 2.2 Lifecycle, with deterministic faults
+### 2.2 Lifecycle and storage, with deterministic faults
 
 | Area | Cases |
 |---|---|
-| Paging | One page; many pages; receiver holding one page only; payload moving while later pages are missing; page dropped and requested again |
+| Paging | One page; many pages; payload moving while later pages are missing; a stored page damaged, absent, in the wrong slot or lost in a power loss; an unrequested genuine page |
 | Messages | Loss, duplication, reordering, delay and corruption of each type, separately and combined |
-| Bad pages | Invalid proof; page at the wrong index or from another transfer with different content; sender whose stored list no longer matches its root |
+| Bad pages | Invalid proof; page at the wrong index or from another transfer with different content; a sender whose stored list no longer matches its root |
 | Known keys | Every role against the same and a different manifest, with the declared B above and below the local limit |
-| Admission and service | Several transfers served by one engine; Every chunk and page pending while everything is requested again before each pull, one pull at a time, with controls repeated; the N = 7,865, B = 1,024 trace; restart with work pending; COMPLETE, cancel or a new incarnation between marking and handoff |
-| Windows | Overlapping, disjoint and out-of-order windows; two simulated transports |
-| Page residency | One place with an application that switches pages after every request (B = 1,024, N = 246); early request with one place; late or unrequested pages arriving; a page of the wrong list left over after a crash |
-| Selection | A jump before and after a request was handed off, with the request lost, with 1, 2 and 4 places; only chunk 245 selected while a stale page 0 arrives; "finish" and "supersede", with the old DATA arriving before and after its page is gone; an unselected page followed by its delayed DATA; an empty selection; the limit on outstanding octets with a shorter last chunk, and a limit below one chunk; giving a page up before it was useful |
-| Recovery | Every possible combination of inline and paged lists; repair while pages are missing; stale DATA with the right CRC-32C; **all chunks present and one SHA-256 page repeatedly lost**; correct chunks with a wrong whole digest; no second recovery; correct repair DATA before its page is checked, with the write count and V examined **before** the check; a chunk whose offered CRC-32C is wrong, with a stop at every step |
-| Recovery list | Every phase, and paused, against the same list, a different valid list and a bad tag; the sequence A, restart, A, bad B, valid B; a wrong length with a valid tag |
-| Recovery job | Page request before REQUEST_RECOVERY after a cold restart; both at once; many repeats; pause, then repeats; COMPLETE and cancel during the job; source changed with the length kept; one flipped bit in the stored list or tree, before and after a restart; a pass longer than the inactivity deadline |
-| Restore | Each phase, for a restart and for a failed write in a live process, with and without damage evidence, stable reads and retained pages; **the CRC-32C collision fixture in PUBLISHING**, on the normal and the repaired path: rechecked in the verification phases, never written in PUBLISHING; one chunk in memory at a time; readers seeing different bytes between read, rewrite and final check; evidence that misses a neighbouring chunk; stops while uncertain chunks are being rechecked; bytes that readers see but the disk does not have; status checked **before** the first retry; stopped again during the recheck and on each side of the checkpoint; page check resumes with no message |
-| Events | Every failure and pause reaches the application, including those raised while pulling output. Kotlin alpha.2 drops the ones raised inside `poll()`; status is correct but no event is delivered |
-| Resources | Each limit just below, at and above; huge offers without matching allocation; two acceptances against the last of a budget; **further needs of an existing transfer while another context is not counted yet, in the same budget**; an unreadable record during the inventory; 1.5 GiB free for a 1 GiB transfer that needs a copy; commit with unknown outcome; disk full during cleanup; limits lowered before a restart; restoring in every order, with new offers in between and two contexts; the application taking over leftovers |
-| Publishing | Process death on both sides of every step, then a second stop with unflushed names lost; **a failed payload flush that drops the change and succeeds when repeated**; failed name flushes on an adapter that declares them repeatable, and refusal of one that does not; every combination of the two names, and unreadable storage; the final name taken by another file, also with identical bytes, a reused file number, and **between a check and the next action**; every surviving copy after the output is lost, also across volumes; in-place output in a range at a nonzero offset, with the file replaced, moved, shortened or removed; cancel and expiry at each step |
-| Durability policy | Engine-guaranteed refused for each missing capability; refused when only process death is covered; no COMPLETE from a memory store before hand-over is confirmed |
-| Hand-over | Restart before and after the application made its copy, before and after its confirmation; by copy and by rename; COMPLETE lost, then a restart; repeated offer and repeated confirmation; **a stop after the rename and before the application's record; a failed commit at the application; cancel against an arriving confirmation**; cancel and expiry, then a late confirmation; a volatile engine |
-| Progress records | Stop at every append, flush, fold and header switch; damage to each record; old-generation records left behind; an append that fails but reaches the disk, followed by an interrupted rewrite; a damaged progress segment with intact lifecycle state; **a damaged lifecycle state after a recovery list, conflict, cancellation, hand-over and cleanup, which must stay closed**; an unclear commit of each kind, with a second stop while it is being settled; setting a transfer aside, then the same offer again; cost per chunk flat as N grows |
+| Starvation | The N = 7,865, B = 1,024 trace; everything pending and requested again before each pull; several transfers in one engine; restart with work pending; COMPLETE, cancel or a new incarnation between marking and handoff |
+| Windows and selection | Overlapping, disjoint and out-of-order windows; two simulated transports; jumps before and after a request was handed off, with late DATA before and after its page arrives; no unselected chunk is ever requested; an empty selection |
+| Crash rule | Chunks that share one unit, two units or none; a nonzero range offset; chunks smaller than the unit; a short last chunk; one chunk; **a stop at every step, then again at every step of what follows**; restarts without a write in between; scattered selections; intervals of one chunk, several and the whole file; *no bound* |
+| Unclear steps | A failed write, a partial write, **a failed flush that drops the data, still shows it to readers and succeeds when repeated**, a write error noticed in the background; a failed or unclear addition, replacement and lifecycle commit, each then seen or not seen, durable or not, followed by a power loss |
+| Real crash tests | Process kill and power loss on each platform and storage type that publishes a value of R, with the payload compared against what was recorded. A virtual disk that tears writes is evidence for the library, not for a device |
+| Recovery | Every possible combination of inline and paged lists; stale DATA with the right CRC-32C; **all chunks present and one SHA-256 page repeatedly lost**; correct chunks with a wrong whole digest; no second recovery; a chunk whose offered CRC-32C is wrong, with a stop at every step; a restart in the middle; pages requested early |
+| Recovery list | Every phase, and closed, against the same list, a different valid list and a bad tag; the sequence A, restart, bad B, valid B; a wrong length with a valid tag |
+| Calculated pages | Every split of the tree gives the proofs of the full tree; the source changed before, during and after the pass and after a restart, with the length and the CRC-32C kept; repeated and out-of-order requests; memory at 1 KiB messages; a pass longer than the inactivity deadline |
+| Completion | A stop on each side of VERIFIED, HELD and the confirmation; COMPLETE lost, then a restart; confirming twice, late, and for another incarnation; giving up while held; an application stopped between its rename, its flush, its record and the confirmation; memory destination refused without *hold*; records in memory only |
+| Lifecycle record | Unreadable after a recovery list, a conflict, a cancellation and a completion: always stays closed; disposed of, then the same offer again; an unclear commit of each decision; nothing sent on a record that is not known to be durable |
+| Resources | Each limit just below, at and above; huge offers without matching allocation; two acceptances against the last of a budget; `open()` interrupted, with an unreadable record, and over a lowered limit; disk full while a transfer ends; leftover engine files; a second engine on the same store |
+| Events | Every failure and pause reaches the application, including those raised while pulling output. Kotlin alpha.2 drops the ones raised inside `poll()` |
 
 CRC-32C collision fixtures drive the recovery cases. Random corruption alone will not reach them.
 
 **Draft 2 fixtures whose expected result changes:** a repair chunk that matches SHA-256 but not CRC-32C (was failure, now
-accepted); traces that name SCAN_RECOVERY; restore traces that recheck a chunk without its CRC-32C entry, which now use the uncertain set; every trace
-that goes from a matching whole-object check straight to VERIFIED; and all wire bytes with a tag, a DATA index or a
-request.
+accepted); traces that name SCAN_RECOVERY; restore traces that recheck chunks, which now drop the ones near gaps; and all wire bytes with a tag, a DATA index or a request.
 
 ### 2.3 Size matrix
 
@@ -91,13 +87,11 @@ passes, flush count and messages sent. Each language acts as sender and receiver
   New stores refuse unfinished Draft 2 records with a clear reason. They do not delete those records or the application's files.
 - Terminal records and cleanup duties of finished Draft 2 transfers stay under the Draft 2 library until they expire.
 - Review calls that use 32-bit chunk counts or indexes, any hard-coded `B − 36`, any assumption that an offer contains
-  every checksum, and any state that maps SCAN_RECOVERY. PUBLISHING is a new state.
-- An application that takes the object itself must record the hand-over reference before taking the object, and answer *yes*, *no* or *pending*
-  for it after a restart.
-- An application must handle three new situations: a transfer whose lifecycle state is unreadable, private copies kept after a failure, and an
-  outcome of "output may exist". Each ends with one explicit call.
-- Every custom adapter must declare the capabilities in STORAGE_AND_RESOURCES.md section 5.1. One that does not is treated as having none.
-- An application that uses a memory store must confirm that it has taken the object, or its sender never sees completion.
+  every checksum, and any state that maps SCAN_RECOVERY.
+- Every custom adapter declares what STORAGE_AND_RESOURCES.md section 5.2 asks. One that does not is treated as having *no bound*.
+- The application creates the destination file, and moves it afterwards if it wants to. If it moves it, or uses a memory store, it must hold COMPLETE and confirm;
+  otherwise its sender never sees completion.
+- An application must handle one new situation: a transfer whose lifecycle record is unreadable, which ends with one explicit call.
 - Published alpha.2 artifacts remain Draft 2 and stay as they are.
 
 ### 3.2 ARQS Chat
@@ -110,24 +104,25 @@ change was made there, and which build is deployed was not checked.
 | `TacrTransferEngine.kt`, `poll` | It reads a 32-bit chunk index at octet 28. With a u64 index that reads the upper half, which is 0 for every chunk below 2^32. Use a typed 64-bit index supplied by the library, not an offset into the frame |
 | `TransferCoordinator.kt`, `allowed` | Counts sends per chunk with a limit of 8. With the misread index, the ninth *different* chunk would fail the transfer. Widen the counters and check the products |
 | `TransferCoordinator.kt`, `requestChunks` and `poll` | Any request marks the chunk window as sent. A page request must not. Windows and cursors become 64-bit |
-| `TransferCoordinator.kt`, retry | Must repeat lost page and recovery requests, and keep going when no chunk is missing but recovery pages are unchecked |
-| `TacrTransferEngine.kt`, frame kinds and `status` | Map REQUEST and PAGE, give PAGE its own pacing, remove SCAN_RECOVERY, add PUBLISHING |
+| `TransferCoordinator.kt`, retry | Must repeat lost page and recovery requests, also when no chunk is missing |
+| `TacrTransferEngine.kt`, frame kinds and `status` | Map REQUEST and PAGE, give PAGE its own pacing, remove SCAN_RECOVERY, add HELD if it is used |
 | `TransferLimits.kt` and `TransferCoordinator.kt` | `B − 36` appears in both. Use the library's `max_chunk_size`. Re-measure the 400-octet state estimate |
 | `ChatWire.kt` and `EngineViews.kt` | The feature name `tacr1` needs a new name in both places, and stored peer capabilities must be refreshed. The old name would let mismatched builds offer transfers that never start |
 
-**Effect of the fail-closed rules.** ARQS Chat receives each file directly into its own private directory (`noBackupFilesDir`), under a
-random name that only it uses, and keeps it there. That is in-place output in exclusive use. So:
+**Effect on attachments.** ARQS Chat receives each file directly into its own private directory (`noBackupFilesDir`), under a
+random name that only it uses, and keeps it there. That is exactly what the simplified design expects.
 
-| Situation | Effect on attachments |
+| Situation | Effect |
 |---|---|
-| App killed, phone restarted, network lost, transport changed | Unchanged: resumes from what it has. Kotlin's file adapter keeps no damage evidence, so a stop while receiving costs a local recheck and rewrite of the received part. Nothing is downloaded again, because at its frame size the checksum list fits in the offer up to about 9.6 GB |
-| Stop while verifying or finishing | Continues, if the adapter declares *no damage without a write*. Its documented failure model already speaks only of interrupted writes; the declaration still has to be qualified |
-| Published names, private copies, taking a name back | Not used by ARQS Chat, so none of the removed steps matter |
-| Failed or cancelled download | Unchanged: ARQS Chat owns the file and deletes the partial download itself, as it does today |
-| Damaged engine record | The attachment fails and must be sent again under a new ID. Kotlin alpha.2 already refuses such records and their keys. **Needed change:** `resumeActive` treats a transfer without status as lost and accepts the same ID again, which the engine refuses until the transfer expires. It should report a failure and ask for a new transfer |
-| Exporting to a public folder | A copy that the application makes after completion. TACR is not involved |
+| App killed, phone restarted | Resumes **without reading the received part again**. It loses up to one checkpoint interval and the chunks next to gaps: with 8 MiB on average 5.4 MB, at most about 12 MB, by calculation |
+| If its storage adapter has no tested value of R | Starts the file again after each interrupted download. For the largest tested file, 1.47 GB, that is 0.7 GB on average. **So a tested value for Android storage is needed before ARQS Chat migrates** |
+| Network lost, transport changed | Unchanged |
+| Finished file | Stays where it is; no rename. ARQS Chat can complete at once if it makes the file's name durable when it creates it. Whether its way of creating files does that on Android was not checked. If in doubt, hold COMPLETE and confirm after its own database commit |
+| Failed or cancelled download | Unchanged: ARQS Chat owns the file and deletes the partial download itself |
+| Damaged engine record | The attachment fails and must be sent again under a new ID. Kotlin alpha.2 already refuses such records and their keys. **Needed change:** `resumeActive` treats a transfer without status as lost and accepts the same ID again, which the engine refuses. It should report a failure and ask for a new transfer |
+| Limits | It already checks free space itself and uses one engine, so nothing is lost with the shared budgets |
 
-No attachment workflow becomes impractical, so no owner decision is requested. This comes from reading the source.
+No attachment workflow becomes impractical, provided that a value of R is qualified. This comes from reading the source.
 
 Its own tests should include a transfer of nine or more chunks, a cold recovery, a lost recovery request, and counts
 above the signed 32-bit range.
@@ -150,57 +145,44 @@ It needs the owner's approval and does not depend on Draft 3.
 
 ## 5. Checks run on this proposal
 
-Run from the repository root with Python 3 and no other packages. The commands are independent, so they can run side by side;
-the whole set takes about two minutes on sixteen threads. Use fewer batches at a time on a smaller machine.
+Run from the repository root with Python 3 and no other packages. The commands are independent, so they can run side by side.
+Each takes less than a minute on sixteen threads. Use fewer at a time on a smaller machine.
 
 ```
 T=docs/proposals/v1-draft-3/tools
 python3 -B $T/check_layout.py
+python3 -B $T/check_crash.py
 python3 -B $T/check_rules.py
-python3 -B $T/check_storage.py
 for k in 0 1 2 3 4 5 6 7 8 9 10 11; do python3 -B $T/check_lifecycle.py 2500 $((k*2500+1)) & done; wait
 python3 -B $T/check_mutations.py
 ```
 
 | Tool | What it covers | Result |
 |---|---|---|
-| `check_layout.py` | 253,665 paged layouts, form boundaries, first feasible budgets, rejected layouts, tree and proof verification, identical pages, exact wire totals equal to the first audit's | Pass |
-| `check_rules.py` | Eleven groups of directed traces, below | Pass |
-| `check_storage.py` | Nine groups on files, hand-over, records, lifecycle decisions and budgets, below | Pass |
-| `check_lifecycle.py` | Random runs with up to 39 chunks: loss, duplication, reordering, corruption, process death, power loss, failed flushes that drop writes but leave them visible, writes that damage other chunks with or without the right CRC-32C, interrupted restores, damaged sender lists, applications that jump around, limits in octets with a shorter last chunk | 30,000 seeds: 29,873 confirmed; 26 ended in a storage failure and 101 were abandoned after a pause, all with sealed bytes damaged or in doubt. 15,807 entered recovery, 10,790 had uncertain chunks, 186 returned from a verification phase. No run wrote to a sealed object, and no adapter that declares *no damage without a write* needed the application |
-| `check_mutations.py` | Breaks 75 rules one at a time | 75 noticed, none survive |
+| `check_layout.py` | 253,665 paged layouts, form boundaries, first feasible budgets, rejected layouts, tree and proof verification, identical pages, exact wire totals equal to the first audit's, page store and recovery memory | Pass |
+| `check_crash.py` | **The crash rule, searched completely.** Every order of writes, checkpoints, stops, power losses, failed and lying flushes and unclear progress records, without a limit on their number, for up to 5 chunks in 12 layouts with shared units, offsets and short tails, with and without CRC-32C collisions, in RECEIVING and in REPAIR | 2,899,785 states; no damaged chunk is kept, no write hits a chunk that is recorded as saved, no false VERIFIED, and every state can still finish. R = U − 1 is enough in 35,640 layouts. All five deliberately broken rules are noticed |
+| `check_rules.py` | Nine groups of directed cases, below | Pass |
+| `check_lifecycle.py` | Random runs with up to 39 chunks and everything at once: message faults, stops, failed flushes, unclear records, damaged neighbours and stored pages, jumping applications, all intervals, changed sources | 30,000 seeds: 28,992 confirmed and 1,008 stopped by a changed source. 11,650 entered recovery, 8,771 were restored after a stop or failure |
+| `check_mutations.py` | Breaks 52 rules one at a time | 52 noticed |
 
-| Group | Earlier rule | Corrected rule |
-|---|---|---|
-| `b1` restore | Reports damaged chunks as valid (first version). Sends 64 chunks again where 17 are needed (second version) | 7,056 combinations of phase, damage, adapter, retained pages, power loss and repeated stops. The restore itself writes nothing; rechecking holds one chunk at a time |
-| `r1` whole digest | Verifies the CRC-32C collision fixture from `spec/v1/test-vectors/integrity.json` | 192 cases with real CRC-32C and SHA-256 never do, and never write a sealed object. SHA-only repair with a wrong offered CRC-32C finishes through 34 stops |
-| `h1` admission | Refuses chunk 7,864 on all 15,728 tries | Served at pull 7,865. Longest wait with all classes saturated: 299 pulls, limit 300. Several transfers are served in turn |
-| `h2` residency | Discards 100 of 100 chunks | 246 of 246 accepted with one place; recovery with nothing missing completes |
-| `r4` selection | Page 7 delivered 2,000 times, 0 chunks requested. Promises to discard late DATA, then accepts it | 24 kinds of jump finish within 5 rounds with at most 4 unselected chunks. Late DATA, unselected pages, early release, unequal last chunk and too small limits tested one by one |
-| `r3` known keys | Drops a conflicting 112-octet offer | 8 roles, same answer whatever B is declared |
-| `h3` recovery | A tree rebuilt from a list with one flipped bit gives a second root | The damaged page is held back, and a new pass gives the same list. One pass however often requested; 80 list cases |
-| `older` | An older checkpoint accepts list B after list A was accepted | Not allowed any more; see `authority` |
-| `h4` reservations | Would admit a 2 GiB need into 1.5 GiB | Refused; the last of a budget is given once |
-| `m4` journal | A journalled clear can be lost | 84,035 commit points |
-| `kreq` | | 141 states with the K rule, 234 without; both safe. Correct DATA before the check writes nothing |
-| `publish` | One failed name flush loses a completed file if the flush is not repeatable | Such adapters are refused; 135,700 traces with stops, power loss, failed flushes and cancellation lose nothing |
-| `foreign` | Renames another program's file with equal bytes | 23,433 traces with files placed before, during and between a check and the next action: none moved, replaced or deleted. In 584 the output was replaced after the last check, which no engine can prevent |
-| `names` | Deletes the surviving copy on another volume | 12 name combinations, unreadable storage, cancellation, every surviving copy kept |
-| `in_place` | Completes with different contents | 9,302 traces on a range inside a longer file: replaced, moved, short or missing files are never completed |
-| `ranges` | | 20,034 writes compared octet by octet |
-| `handover` | Fails although the application holds the object | 130 states: COMPLETE only for a durable copy, a path to an end from every state, and separately no endless fault-free schedule |
-| `records` | An ignored unclear append and a silent step back both revive bad chunks | 43,923 traces, including a damaged progress segment |
-| `authority` | An older checkpoint changes the recovery list and continues finished transfers | All 368 states of decisions, unclear commits, damage and second stops: nothing decided is undone |
-| `budgets` | Commits 190 of 100, and 110 of 100 while a context is not counted | Nothing is reserved before the inventory is complete; 720 restore orders over two contexts |
+| Group of `check_rules.py` | Result |
+|---|---|
+| `collision` | The CRC-32C collision fixture from `spec/v1/test-vectors/integrity.json`, and a wrong offered CRC-32C: 6,480 runs through 7,088 stops with real hashes. Always repaired, never accepted |
+| `starvation` | An earlier rule refused chunk 7,864 on all 15,728 tries. Now it is served, and so is every item while all are requested again without end |
+| `pages` | 2,120 flipped bits in stored pages all noticed. 246 of 246 answers are kept while the application jumps after every request; the first rule kept none of 100 |
+| `known_keys` | 9 roles give the same answer whatever B is declared |
+| `recovery_list` | 80 cases of phase, list and tag; one pass however often it is requested |
+| `source` | 147 combinations of size and kept tree give the proofs of the full tree. 72 of 72 changes of the source are stopped, also with the same length and CRC-32C |
+| `confirmation` | Every order of rename, flush, record, confirmation, stop and lost message: no COMPLETE before the application holds the file durably, and a path to an end from every state unless the engine's records are only in memory |
+| `decisions` | 96 states: no decision that had an effect is undone. Acting on a record before it is known to be durable can undo one |
+| `budgets` | Nothing is accepted before everything is counted. Unreadable transfers stay charged and known |
 
-**Counterexamples.** All five findings of the third review were first reproduced on `e50c85c`, then turned into the cases above. Its two
-mutations that survived, an unselected page and repair DATA before its page is checked, are now noticed.
+**Retired with their mechanisms:** the groups `publish`, `foreign`, `names`, `in_place`, `handover`, `records`, `ranges`, `older`, `authority`, `m4`, `kreq` and the parts of
+`b1`, `r1`, `h2`, `r4`, `h3`, `h4` and `budgets` about uncertain chunks, sealed objects, page places, stored recovery lists and shared budgets.
+What still applies from them is in the groups above.
 
-**What this does not show.** These are small abstract models written by the proposal's author. The file system, journal,
-budgets and application are simulations. They include a flush that fails and then lies, because systems are reported to do that;
-it was not reproduced on a real system. `records` models two
-chunks; `authority` models decisions without payload. They are not combined. The adapter declarations (exclusive use, repeatable name
-flush, no damage without a write) are assumed, not shown for any platform. `r3` states
+**What this does not show.** These are small abstract models written by the proposal's author. `check_crash.py` is complete only for its few chunks and its picture of storage:
+units that are damaged as a whole, and flushes that fail and then lie. **That a real device keeps damage within R is assumed, not shown, for every platform.** `check_rules.py` states
 the classification table and checks its order, not a parser. Nothing here is evidence about a real disk, Android, a database,
 an operating system or a library, and nothing measures speed or memory. No Draft 3 code, fixture, interoperability run or
 power-loss test exists.

@@ -5,7 +5,7 @@
 
 The capitalized terms have their RFC 2119 / RFC 8174 meanings, as they would apply if this text were adopted.
 Anything not mentioned here stays as Draft 2 specifies it; [AUDIT_RESOLUTION.md](AUDIT_RESOLUTION.md#2-inherited-draft-2-rules)
-lists what happens to each Draft 2 rule. Reasons and alternatives are in [DESIGN.md](DESIGN.md). Storage, publication
+lists what happens to each Draft 2 rule. Reasons and alternatives are in [DESIGN.md](DESIGN.md). Storage contracts
 and limits are in [STORAGE_AND_RESOURCES.md](STORAGE_AND_RESOURCES.md).
 
 ## 1. Terms
@@ -18,13 +18,13 @@ and limits are in [STORAGE_AND_RESOURCES.md](STORAGE_AND_RESOURCES.md).
 | Paged list | A list too large for that. Its manifest carries a 32-octet *root*, and its entries travel in PAGE messages. |
 | Page | A run of consecutive entries, plus the proof that ties them to the root. |
 | E, P | Entries per page and number of pages for one paged list. |
-| Held page | A page verified against the accepted root and currently available to the receiver. |
-| V | The set of validated chunks. A chunk is in V only while its durable bytes are known to pass the governing list. In REPAIR, a chunk whose page is not in K yet may have been validated by its CRC-32C only. |
-| U | The set of *uncertain* chunks: bytes are stored, but nothing proves that they are still good. U and V never overlap. A chunk in U counts as missing. |
-| K | The set of recovery pages that have been *checked*: every chunk of the page that is in V has stored bytes matching its SHA-256. K only grows; damage to a progress record may forget pages, which are then checked again. |
-| Governing list | The CRC-32C list until a recovery list is accepted, and the SHA-256 list from then on, in every later phase. |
+| V | The *saved* chunks: checked against the governing list, on stable storage, and recorded there as received. |
+| W | The *unsaved* chunks: checked and written, but waiting for the next checkpoint. W is lost in a restart. |
+| Missing | In neither V nor W. |
+| Checkpoint | Flush the payload, then record W as saved. Chunks move from W to V. |
+| Reach R | What the storage adapter declares: a failed or interrupted write changes no octet more than R octets away from the octets it was writing (STORAGE_AND_RESOURCES.md section 5.2). It may also declare *no bound*. |
+| Governing list | The CRC-32C list until a recovery list is accepted, and the SHA-256 list from then on. |
 | Selection | The chunks the application wants now. The default is every chunk. It decides what is *requested*, not what may arrive. |
-| Sealed | From PUBLISHING on. The engine never writes a sealed object again, for any reason. |
 
 ## 2. Conventions and integers
 
@@ -220,12 +220,12 @@ Two different limits apply to a MANIFEST, and they MUST NOT be confused:
 | Pending offer | Same handle, no new event | Report a local conflict; the first offer stays |
 | Receiver in RECEIVING to VERIFY_REPAIR | No effect | Fail with MANIFEST_CONFLICT |
 | The same, paused for resources | No effect, or drop | Fail with MANIFEST_CONFLICT, or drop |
-| Restoring, or paused for I/O | Drop | Drop |
-| PUBLISHING | No effect | No effect: the object has already passed, as in VERIFIED |
+| Closed, or paused for I/O | Drop | Drop |
+| HELD | No effect | No effect: the object has already passed, as in VERIFIED |
 | VERIFIED, or confirmation expired | Schedule one COMPLETE | No effect |
 | CONFIRMED | May schedule one COMPLETE | No effect |
 | FAILED, ABANDONED | Drop | Drop |
-| Lifecycle state unreadable (section 6.4) | Drop | Drop |
+| Lifecycle record unreadable, or disposed of (section 6.4) | Drop | Drop |
 | Sender | Report a role collision | Report a role collision |
 
 An invalid message causes no state change, reply or deadline extension.
@@ -233,22 +233,19 @@ An invalid message causes no state change, reply or deadline extension.
 ## 6. Lifecycle
 
 The states, terminal rules, offer handles, completion handshake and expiry rules of Draft 2 stand except as below.
-SCAN_RECOVERY is removed: scanning becomes part of REPAIR. PUBLISHING is new: the object has passed its whole-object
-check but its durable hand-over is not finished.
+SCAN_RECOVERY is removed: scanning becomes part of REPAIR. HELD is new and occurs only if the application asked for it: the
+object is verified, and COMPLETE waits for the application's confirmation.
 
 ```
-RECEIVING → VERIFY_NORMAL ─match→ PUBLISHING → VERIFIED → CONFIRMED
-                  └─mismatch→ WAIT_RECOVERY → REPAIR → VERIFY_REPAIR ─match→ PUBLISHING
+RECEIVING → VERIFY_NORMAL ─match→ [HELD →] VERIFIED → CONFIRMED
+                  └─mismatch→ WAIT_RECOVERY → REPAIR → VERIFY_REPAIR ─match→ [HELD →] VERIFIED
 ```
-
-A restore can go back from a verification phase to RECEIVING or REPAIR (section 6.4). Nothing goes back from PUBLISHING: the
-object is sealed.
 
 ### 6.1 Sender
 
 | State | Input | Effect |
 |---|---|---|
-| PREPARING | Local work | One pass over the source computes the whole SHA-256, the chunk CRC-32Cs and the CRC tree. Reserve the resources below. Commit the source binding, the manifest, M and the ordinary list before OFFERED. |
+| PREPARING | Local work | One pass over the source computes the whole SHA-256, the chunk CRC-32Cs and the CRC tree. Commit the source binding, the manifest, M and the ordinary list before OFFERED. |
 | OFFERED | REQUEST, target 0 or 1 | Mark every requested chunk or page pending. |
 | OFFERED | REQUEST, target 2 | Mark every requested page pending and start the recovery job if it has not run. |
 | OFFERED | REQUEST_RECOVERY | Mark RECOVERY_MANIFEST pending and start the recovery job if it has not run. |
@@ -258,39 +255,34 @@ Cancellation, expiry and failure also stop the job and drop pending work.
 
 **Admission of requests.** The sender MUST have room to mark every chunk and every page of both lists as pending: one
 bit each, reserved before OFFERED. A valid request that reaches an OFFERED, unpaused transfer is therefore always
-admitted in full. Repeats coalesce. The set may live in storage, be allocated as it is touched, and be lost in a
-restart. A sender that cannot reserve it MUST refuse to prepare the transfer.
+admitted in full. Repeats coalesce. The set may be lost in a restart.
 
-**Service.** MANIFEST, RECOVERY_MANIFEST, CRC-32C pages, SHA-256 pages and DATA are five classes. Serve the classes that
-have eligible work in rotation. Within a class, continue after the last item served and wrap around. An item in a class
-of m items is then handed off within 5·m pulls **of its own transfer** after becoming eligible, whatever else is requested or
-repeated. An engine that hands out output for T active transfers through one call MUST also rotate over the transfers; the
-bound is then 5·T·m calls. These bounds count pulls, not time: unlimited replayed requests can still delay a transfer past
-its deadline.
+**Service.** No eligible item may wait for ever, whatever else is requested or repeated. The engine MUST therefore rotate over
+its transfers, and within a transfer over the kinds of output that have eligible work (MANIFEST, RECOVERY_MANIFEST, CRC-32C pages,
+SHA-256 pages, DATA). Within a kind it continues after the last item served and wraps around. No number of pulls or time is promised.
 
 **Handoff.** Before handing off any item, recheck the transfer's incarnation and phase and that the item is still
 pending. Clear the bit only at handoff.
 
-**Ordinary list.** Keep the list and its tree, in memory or on disk, until leaving OFFERED. Before DATA is handed off,
-its length and CRC-32C MUST be checked against an entry from the committed inline list or from a page verified against
-the committed root. An entry recomputed from the bytes being sent proves nothing. If the stored list is damaged, the
-transfer pauses. The application may resume it, which allows one full rebuild that MUST reproduce the original inline
-entries or root, and the whole SHA-256.
+**Ordinary list.** Keep the list and its tree until leaving OFFERED. Before DATA is handed off, its length and CRC-32C MUST be
+checked against an entry from the committed inline list or from a page verified against the committed root. An entry
+recomputed from the bytes being sent proves nothing. If the stored list turns out to be damaged, the transfer fails; the
+application offers the object again under a new ID.
 
-**Recovery job.** There is one job per transfer incarnation, shared by both kinds of request:
+**Recovery.** The recovery list is not stored and no space is reserved for it. There is one *job* per transfer incarnation,
+shared by both kinds of request:
 
-- It is a single pass in bounded steps that checks the source identity, length, every CRC-32C and the whole SHA-256. Any
-  mismatch is SOURCE_CHANGED.
-- When the whole pass has succeeded, commit the **recovery commitment** durably: the RECOVERY_MANIFEST tag, and the root of a
-  paged list. Only then do RECOVERY_MANIFEST and SHA-256 pages become eligible.
-- **Before each handoff**, check the inline list against the tag, or the page and its proof against the root. This applies to
-  a stored, reloaded or rebuilt list alike. Never derive a new root or tag from a stored list.
-- If that check fails, nothing is sent, the pending bits stay and the job pauses. The application may allow one new pass per
-  resumption. It MUST reproduce the commitment; if it does not, the transfer fails and no other list is ever sent.
-- The result, meaning the list and its tree, is kept until leaving OFFERED. Space for it is reserved before OFFERED.
-- After a restart without a usable result, requests from the wire may start **one** new pass for that resumed incarnation. It
-  MUST reproduce a commitment that was recorded.
+- The job is one pass over the source in bounded steps. It checks the source identity, the length and the whole SHA-256. From **the
+  same octets in memory** it computes the chunk digests, and keeps the tree above them, or the part of the tree that
+  it has memory for. Any mismatch is SOURCE_CHANGED. Only after the whole pass do RECOVERY_MANIFEST and SHA-256 pages become eligible.
+- A page is calculated when it is due: read its chunks again, hash them, and compare the result with the kept tree **before**
+  handoff. A mismatch is SOURCE_CHANGED and nothing is sent. Never build a new root from what was read.
+- After a restart, requests from the wire may start one new pass for that incarnation. It must again match the
+  committed whole SHA-256. The recovery list depends only on the source octets, C and B, so the same source gives the same
+  list and a changed source gives none. Nothing about the list needs to be saved.
 - A retryable failure pauses the job. Only the application can resume it; a message never does.
+- The sender MUST bound the memory for the job and state it in its estimate (STORAGE_AND_RESOURCES.md section 3.2). It MAY keep pages it has
+  calculated, in memory or temporary storage, and drop them at any time. It compares them with the tree before each use.
 
 The receiver gets no sign that a pass is running, and a pass reads the whole source. A receiver's deadline in WAIT_RECOVERY
 is therefore a separate setting. It has to allow for one read of L octets at the slowest supported sender (for 100 GiB, tens
@@ -298,80 +290,50 @@ of minutes), and the sender reports the progress of the pass to its own applicat
 
 ### 6.2 Receiving
 
-Acceptance commits the manifest, the destination reservation, empty V and U, and phase RECEIVING. It does not wait for
-any page.
+Acceptance commits the manifest, the destination, the settings of section 6.5, an empty V and phase RECEIVING. It does not wait for any page.
 
-- **Requestable chunks.** A chunk is *requestable* when it is selected, missing, not in U, and its entry is available from
-  the inline list or a held page. DATA for a chunk whose page is not held is discarded without buffering.
-- **Interleaving.** Chunks of held pages may be requested, received and validated while other pages are still missing.
-  A receiver can finish a transfer holding one page at a time.
-- **Validation.** Check the bytes, write them, flush, then commit the bit. If the write or the flush fails, the chunk stays
-  missing and section 6.4 applies. A chunk in V is never overwritten.
-- **Reloading.** Pages need no flush, so a power loss may remove stored pages. A page read back from storage MUST be
-  verified against the root again.
-- **Progress.** Only validated chunks, newly checked recovery pages and forward phase changes count as committed
-  progress. Receiving a page does not extend a deadline.
-- **Completion.** When V covers N, commit VERIFY_NORMAL and run the whole-object SHA-256. Both steps are local work and
-  MUST resume by themselves after an interruption. A match commits PUBLISHING. A mismatch commits WAIT_RECOVERY.
+- **Pages stay.** A verified CRC-32C page is written to the engine's own storage and kept until the whole-object check has
+  matched or a recovery list has been accepted. Only one page needs to be in memory. Any genuine page may be kept, whether or not it was requested or
+  covers selected chunks: together they are never larger than the reserved space.
+- **Reading a page back.** Before use, show that it is the page that was verified for that index of this transfer, for example with a
+  stored copy of its leaf digest. If it is damaged or absent, request it again. Pages need no flush.
+- **Requests.** Request a page if it is not stored and covers a selected missing chunk. Request a chunk if it is selected
+  and missing and its entry is available from the inline list or a stored page. Nothing else is requested.
+- **DATA.** Accept it if the chunk is missing, its entry is available and the CRC-32C matches, whatever is selected now: DATA carries no request number, so
+  late answers look like any other. Otherwise drop it without buffering. A chunk in V or W is never overwritten.
+- **Checkpoints.** An accepted chunk is written and joins W. When the octets in W reach the *checkpoint interval*, when nothing is
+  missing any more, before a clean close, and when the application asks for it, make a checkpoint: flush the payload, and only
+  after that succeeds record the chunks as saved. An interval of one octet saves every chunk by itself.
+- **Status** shows saved and unsaved chunks separately. Unsaved chunks are never described as durable.
+- **Progress for deadlines.** A newly accepted chunk, a finished recovery page (section 6.3) and a forward phase change count. The arrival of a
+  page, duplicates and invalid input do not.
+- **Completion.** When V covers N, run the whole-object SHA-256 (VERIFY_NORMAL). A match commits HELD or VERIFIED (section 6.5). A
+  mismatch commits WAIT_RECOVERY.
 
-**Which pages may stay.** Pages are a cache of limited size. These rules decide who gets a place:
+**Pacing belongs to the application.** It chooses how many chunks to ask for and when to repeat a request. The engine does not count what
+is in flight, and one 64 KiB REQUEST can ask for 34 GB. A library SHOULD offer a small rolling window as its default. The
+engine's own limits cover what it holds: frames, pages, W and pending work.
 
-1. A page *has work* if it belongs to the governing list and either covers a selected chunk that is missing or in U, or is
-   a SHA-256 page that is not in K.
-2. Request only pages that have work, and never more than there are free places. Ignore an arriving page that has no
-   work, even if it is genuine and was once requested.
-3. A held page *owes an answer* once chunks have been requested from it, until one of its chunks has been validated or
-   rechecked, or the page was added to K, since it became held.
-4. A held page that has work, or owes an answer, is not displaced by another page. Every other page may be dropped at once.
-5. The application may give up a held page that has work only after the page has been *useful* since it became held: one of its
-   chunks was validated or rechecked, or the page was added to K. Until then, only a changed selection frees it. The engine
-   therefore does a page's local work (chunks in U, a page not in K) before the page can go.
-
-**What the selection controls.** It is applied when a request is handed off: the request names only chunks selected at that
-moment, with the one exception below. It is **not** applied when DATA arrives. DATA carries no request number, so an answer to
-an old request looks like any other. Valid DATA for a missing chunk is accepted if its page is held (and, in REPAIR, in K), whatever
-is selected now; otherwise it is dropped.
-
-**Changing the selection.** The application may change it at any time. A page that loses its work and has not been asked
-for anything is free immediately. For a page that owes an answer, the application chooses:
-
-| Choice | Effect |
-|---|---|
-| **Finish** (default) | The page stays until it has answered. The engine reduces what it still wants from the page to **one** chunk and may repeat the request for that one. This is the only case in which it requests a chunk outside the current selection: at most one per held page |
-| **Supersede** | The engine gives up what the page owed. The page is free at once unless it still has selected work. Answers already on their way are treated like any late DATA: kept if the rule above allows it, dropped if the page is gone. An application that keeps superseding can prevent all progress |
-
-A library MUST document this choice as part of its selection call. No unselected chunk is requested in any other way.
-
-**Outstanding requests.** The receiver MUST limit the chunk octets that are *outstanding*: requested, and neither received nor
-given up. One 64 KiB REQUEST can ask for 34 GB.
-
-- Count real chunk lengths; the last chunk may be shorter.
-- A limit below one full chunk (below L, if there is only one chunk) could never request anything. Refuse it when the transfer is
-  accepted or the limit is changed.
-- A chunk is not requested again until the application calls for a retry. A retry repeats an outstanding chunk and does not
-  count it twice.
-- This limits what the receiver still waits for, **not what is in flight**. Answers to repeated or given-up requests still
-  travel. Applications MUST bound their own transport queues.
-
-The default policy selects everything, requests the pages covering the lowest missing chunks, then those chunks, and keeps
-each page until its work is done. With room for two or more pages it asks for the next one early, to avoid an idle round
-trip. Apart from retries, duplicates and restarts, no answer is wasted under this policy. The application may choose
-another order. It must eventually select every missing chunk.
+**Selection.** The application may change it at any time, at no cost: nothing is thrown away and nothing blocks the next page. It must
+eventually select every missing chunk. Requesting roughly in order keeps the number of gaps small, which is what a crash costs (section 6.4).
 
 ### 6.3 Recovery
 
-1. In WAIT_RECOVERY, retry sends REQUEST_RECOVERY. The first valid RECOVERY_MANIFEST commits its tag, its list or
-   root, an empty K and phase REPAIR in one step. An inline list is treated as one page that is always held.
-2. In REPAIR, request every SHA-256 page that is not in K, **even when no chunk is missing**, and every page that covers
-   a selected missing chunk. The rules of section 6.2 apply. Both obligations are retried until met.
-3. **Check** each held page that is not in K: hash the stored bytes of its chunks that are in V. Then, in one commit,
-   clear V for every mismatch and add the page to K. This is local work and MUST resume by itself after a restart,
-   because no message would trigger it again.
-4. A chunk is requestable in REPAIR when its page is also in K. Accept its DATA only if the SHA-256 matches. DATA sent before
-   recovery is judged the same way, even if its CRC-32C is right. Before the page is in K, nothing is written and V does not
-   change, even if the DATA is correct.
-5. When K covers all pages **and** V covers N, commit VERIFY_REPAIR and run the whole-object check. A match commits
-   PUBLISHING. A mismatch fails with INTEGRITY_INCONSISTENCY. There is one recovery phase per transfer.
+1. In WAIT_RECOVERY, retry sends REQUEST_RECOVERY. The first valid RECOVERY_MANIFEST commits its tag, its list or root and phase REPAIR
+   in one step. The CRC-32C pages may now be deleted.
+2. REPAIR goes through the SHA-256 pages **in order, one at a time**. An inline list is one page that is always there. For each page:
+   - request it until it arrives, **even when no chunk is missing**, and verify it;
+   - hash the stored bytes of its chunks that are in V or W. Every mismatch becomes missing. This is local work and MUST resume by itself;
+   - request the page's missing chunks. Accept DATA only for a missing chunk of this page, and only if its SHA-256 matches.
+   - When none of its chunks is missing, go to the next page.
+
+   A receiver MAY request a limited number of the following pages early and keep them until their turn. They are still used in order. On a slow
+   link with small messages this is what makes recovery practical.
+3. After the last page, make a checkpoint and run the whole-object SHA-256 (VERIFY_REPAIR). A match commits HELD or VERIFIED. A
+   mismatch fails with INTEGRITY_INCONSISTENCY. There is one recovery phase per transfer.
+
+The selection does not apply in REPAIR. A chunk that is found wrong MUST be removed from V durably before it is written, by the rule
+in section 6.4. Where recovery stands is not saved: **after a restart it starts again at the first page**, with V as it was saved.
 
 From the moment the recovery list is accepted, the SHA-256 entry alone decides; the CRC-32C list is not consulted again. This
 changes a Draft 2 outcome: a chunk that matches its SHA-256 but not its CRC-32C is accepted, where Draft 2 failed the
@@ -383,118 +345,75 @@ A RECOVERY_MANIFEST has these effects. "Valid" means that its length and its tag
 |---|---|---|---|
 | WAIT_RECOVERY | (none accepted yet) commit it and enter REPAIR | | Ignore |
 | REPAIR, VERIFY_REPAIR | Ignore, keep all progress | Fail with RECOVERY_CONFLICT | Ignore |
-| Any other phase, or restoring | Ignore | Ignore | Ignore |
+| Any other phase, or closed | Ignore | Ignore | Ignore |
 
 A transfer paused for resources or I/O MAY ignore it in every case.
 
-### 6.4 Restore after an unclean stop or a failed write
+### 6.4 Restart, and any storage step that fails
 
-This applies after a restart, and in a live process after a failed write, a failed flush or a commit whose outcome is
-unclear.
+One procedure covers a restart, a failed write, a failed flush, and a commit whose outcome is unclear.
 
-**The lifecycle state comes first.** These facts are *authoritative*: the manifest and incarnation, the phase, the accepted
-recovery list or root with its tag, terminal decisions, what was published or offered, who owns which file, and what is reserved.
-If the current ones cannot be read, the transfer stays closed with a storage error. The engine then sends, writes, deletes and
-releases nothing, and it MUST NOT continue from an older record, guess, or accept the same key again. The application may retry the
-read, or set the transfer aside (STORAGE_AND_RESOURCES.md section 6.1). Everything below assumes that they are intact.
+1. **Close the transfer** and forget everything volatile, including W. While it is closed, input is ignored, nothing is handed off,
+   and status shows no progress.
+2. **Read the lifecycle record.** If it is unreadable, the transfer stays closed (below).
+3. **Read V.** Any part of it that is damaged counts as missing.
+4. **Apply the crash rule,** in memory only: every chunk in V that has an octet at most R octets away from an octet of a missing chunk
+   becomes missing too. If the adapter declares *no bound* and any chunk is missing, V becomes empty.
+5. **Reopen.** RECEIVING, WAIT_RECOVERY, REPAIR, HELD and the terminal states are recorded. The two verification phases are not: with
+   nothing missing, RECEIVING verifies again, and REPAIR checks its pages again.
 
-**Which chunks are in doubt.** A chunk is *in doubt* if its stored bytes may have changed since they were validated. What an
-adapter declares decides this (STORAGE_AND_RESOURCES.md section 5.1):
+No payload is read and nothing is written. Then two rules hold at all times:
 
-| Situation | In doubt |
-|---|---|
-| Damage evidence is kept | The chunks it names |
-| No evidence, but no payload write or flush was outstanding, and the adapter declares *no damage without a write* | None |
-| Otherwise | Every chunk in V |
-| A damaged progress record, in addition | The chunks it covered |
+- **Payload before record.** A chunk is recorded as saved only after a payload flush that covers it has succeeded.
+- **Removal before write.** Payload is written only to a chunk that **no** progress record that could still be read claims. So after a
+  restart, a failed step or a mismatch in REPAIR, the smaller V is saved as a whole, successfully, before the next payload write. If that
+  fails, start again at step 1.
 
-Payload is written only in RECEIVING and REPAIR, so nothing is outstanding in the other phases.
+**Why this is enough.** Every write goes to a missing chunk. If it is interrupted or fails, it can damage that chunk and what lies within R of
+it. The chunk was not recorded as saved, so it is still missing after a restart, and the rule removes its neighbours. Chunks
+further away were flushed earlier and nothing has touched them. If nothing is missing, no write was unfinished and nothing is
+in doubt. A later flush does not repair an earlier failed one, but nothing relies on that: the chunks in question are received and written again.
 
-**Procedure.** It writes no payload.
+**What it costs.** At most the checkpoint interval plus one chunk, plus ⌈R / C⌉ chunks on each side of every gap. Restarts without a payload
+write in between cost nothing further, because step 4 writes nothing. With many scattered gaps much more can be lost: if every
+second chunk is missing, everything received is. [DESIGN.md section 3.7](DESIGN.md#37-chunks-in-doubt-after-a-crash) has figures.
 
-1. **Close the transfer.** It is *restoring*: input is ignored, nothing is handed off, and status reports no validated
-   count, only that a restore is in progress.
-2. **Reach stable storage.** Finish or abandon outstanding writes and flush. If the flush fails, stay closed.
-3. **Choose the phase**, and move every chunk in doubt from V to U unless the phase is PUBLISHING. Nothing needs to be read or
-   downloaded for this.
+**The lifecycle record** holds the facts that decide what the engine may do: key, manifest and incarnation, settings, phase, the accepted recovery
+list or root with its tag, and terminal decisions.
 
-   | Phase before | No chunk in doubt | Some chunk in doubt |
-   |---|---|---|
-   | RECEIVING, WAIT_RECOVERY, REPAIR | Unchanged | Unchanged |
-   | VERIFY_NORMAL | Unchanged | RECEIVING |
-   | VERIFY_REPAIR | Unchanged | REPAIR |
-   | PUBLISHING | Unchanged, without reading the object | The sealed rule below |
+- If it cannot be read, the transfer stays closed with a storage error. The engine sends, writes and deletes nothing for it, and MUST NOT use an older
+  record, guess, or accept the same key again. The application may retry the read or dispose of the transfer
+  (STORAGE_AND_RESOURCES.md section 6.3).
+- The same holds for a sender's record.
+- A decision has effects outside the engine only once it is **known to be durable**. A record that is merely readable after a restart or an unclear
+  commit may still disappear in a power loss. So commit it once more, or have the store guarantee that what it returns is durable, before sending a
+  COMPLETE, a COMPLETE_ACK or a request under a recovery list, or reporting a terminal state.
 
-4. **Commit V, U and the phase together, durably.** Only then reopen the transfer and drop the damage evidence.
+**Only the whole-object SHA-256 leads to HELD or VERIFIED.** Passing every CRC-32C or every chunk digest MUST NOT replace it.
 
-An interruption or a failed commit leaves the transfer restoring, and the procedure starts again from step 1. A recovery that
-has begun is never undone.
+### 6.5 Completion
 
-**A sealed object in doubt** is only read, never written or reopened for repair:
+COMPLETE states that the receiving side holds the verified object **durably**: it survives a power loss. From HELD or VERIFIED on, the engine never
+writes, reads, renames, moves or deletes the object. It belongs to the application, which supplied the place for it.
 
-- If the adapter has stable reads, compute the whole-object SHA-256 over stable bytes. A match lets publication continue. A
-  mismatch fails the transfer with a storage error, and nothing is deleted.
-- Otherwise pause. The application may confirm that it holds its own durable copy, checked against the whole-object SHA-256
-  (section 6.5), or abandon the transfer.
+The application chooses at acceptance, and the choice is part of the lifecycle record:
 
-**Only the whole-object SHA-256 leads to PUBLISHING.** Passing every CRC-32C or every chunk digest MUST NOT replace it. A
-transfer that went back from a verification phase passes it again.
+| Setting | After the whole-object check matches | Allowed if |
+|---|---|---|
+| Complete at once | Commit VERIFIED, report it, send COMPLETE | The destination and the engine's records survive a power loss, and the application guarantees that the file's name does too |
+| **Hold COMPLETE** | Commit HELD and report it. COMPLETE waits until the application confirms | Always. Required for a memory destination and any storage that does not survive a power loss |
 
-**Settling uncertain chunks.** After the restore, a chunk in U is local work as soon as its entry in the governing list is
-available, from an inline list, a retained page or a page fetched because it covers U:
+- **Confirming** names the transfer incarnation. It means: "I hold this object durably." The engine commits VERIFIED, then sends COMPLETE. Confirming
+  again changes nothing.
+- **After a restart** a held transfer is reported as held again. The engine asks nothing and checks nothing. The application looks at its own files and records,
+  finishes what it was doing, and confirms.
+- **Giving up.** Cancellation or expiry in HELD commits ABANDONED. No COMPLETE is ever sent, and the application's file is untouched. A confirmation that arrives
+  later returns "too late, the sender was not told".
+- **Before HELD or VERIFIED is committed** the engine MUST NOT report success, send COMPLETE or answer an offer with COMPLETE.
+- **A lost COMPLETE** is repeated from the VERIFIED record, also after a restart. An engine whose records are only in memory cannot do that: after a
+  restart the sender's next offer looks new, and the application must recognize the object itself. The library reports this mode as not resumable.
 
-- Read the stored bytes and check them. If they fail, remove the chunk from U; it is now simply missing.
-- If they pass, treat them **as if they had just arrived**: write them again, flush, and commit the move from U to V. The
-  write may be skipped only if the bytes read were stable. Hold one chunk at a time, and write the checked bytes themselves.
-- Do this before requesting the chunk. Only missing or bad bytes are requested from the sender.
-- An interruption leaves the chunk in U, and it is checked again.
-- This needs *exclusive use* of the destination (STORAGE_AND_RESOURCES.md section 5.1), as every payload write does.
-
-**Stable bytes** are bytes known to be on durable storage. A read normally cannot show that: after a failed flush, a system
-may keep returning bytes that it never wrote. So a check counts only if the adapter can read from stable storage, or if the
-checked bytes are written again and flushed successfully.
-
-A crash therefore costs a paged transfer no progress. It costs one local read, possibly one local write, and the pages:
-6.6 MB for 100 GiB at 64 KiB messages if they were not kept.
-
-V, U, K, the phase, the manifest, and the recovery tag with its list or root are durable. Held pages, requests, the selection
-and the sender's pending set may be lost at any time.
-
-### 6.5 Publishing and completion
-
-COMPLETE states that the receiving side holds the verified object **durably**: it survives a power loss. In PUBLISHING the
-receiver performs the hand-over described in
-[STORAGE_AND_RESOURCES.md section 5](STORAGE_AND_RESOURCES.md#5-publishing-the-result). It commits VERIFIED only when that has
-finished, including every required flush. Before that commit it MUST NOT report success, send COMPLETE or answer an offer
-with COMPLETE.
-
-PUBLISHING accepts no DATA, pages or lists. It is local work that MUST resume by itself after a restart. A flush whose
-success is not recorded counts as failed (STORAGE_AND_RESOURCES.md section 5.3).
-
-A receiver whose storage cannot meet the promise MUST refuse a request for engine-guaranteed durability when the
-transfer is accepted. It MUST NOT send a weaker COMPLETE.
-
-If the application takes the object itself, the transfer waits in PUBLISHING until the application confirms that it holds
-the object durably. After a restart the engine MUST ask **before** it judges its own copy, because the application may have moved
-the file away. The answer is *yes*, *no* or *pending*. *No* is definitive: the application has checked its own storage. Until it can
-say so, it answers *pending*, and the engine waits.
-
-**Cancellation and expiry in PUBLISHING** are decided under the transfer's own lock:
-
-| Is there output? | Result |
-|---|---|
-| Certainly not: nothing was published, and the application has taken nothing | Commit ABANDONED and remove the engine's private copies |
-| Yes, the published file is visible | It is not taken back. Finish the flush and commit VERIFIED. If it keeps failing, the application may still abandon the transfer, with the outcome "output exists, not confirmed durable" |
-| It cannot be known: storage or ownership cannot be established, or the application's answer is pending | Commit ABANDONED with the outcome "output may exist" |
-
-In the last two cases an abandonment deletes nothing. The engine's private copies stay, recorded and charged, until the
-application disposes of them.
-
-No abandoned transfer sends COMPLETE, and the engine never renames, replaces or deletes a file under the final name. A
-confirmation that arrives after ABANDONED or FAILED changes nothing and returns "too late, the sender was not told".
-
-**FAILED deletes nothing either**, unless the application asked for that when it accepted the transfer
-(STORAGE_AND_RESOURCES.md section 5.5).
+Failure and cancellation never delete or change the application's file, in any state.
 
 ### 6.6 Duplicates, delay and movement between transports
 
@@ -506,29 +425,21 @@ confirmation that arrives after ABANDONED or FAILED changes nothing and returns 
 
 ### 6.7 When a transfer is certain to finish
 
-If all of these hold until the deadline, every step above ends and the transfer completes or fails explicitly:
+If all of these hold until the deadline, the transfer completes or fails explicitly:
 
-- the application keeps pulling output for every transfer, running local work and retrying what is outstanding, on both sides;
+- the application keeps pulling output for every transfer, running local work and retrying what is outstanding, on both sides,
+  and it eventually selects every missing chunk;
 - for each outstanding need, a request sent and the response it causes are eventually both delivered intact. This covers
   offers, both kinds of page, chunks, the recovery manifest, COMPLETE and its acknowledgement;
-- every chunk that is still missing or in U, and every recovery page that is not in K, *settles*. That means its page has work
-  under a selection that then stays unchanged, or changes only with "finish", until the page has arrived and the item has been
-  dealt with: by local work for a chunk in U or an unchecked page, and by one request and its answer for a missing chunk;
-- the application eventually answers *yes* or *no* to a hand-over and confirms or abandons it, and it resumes or abandons what is
-  paused;
-- the source is unchanged, storage and resources remain available, and the lifecycle state stays readable;
-- restarts, failed flushes and other damage are finite in number, and each local job can finish between them.
+- the application confirms or abandons a held transfer, and resumes or abandons what is paused;
+- the source is unchanged, storage and resources remain available, and the lifecycle record stays readable;
+- restarts, failed storage steps and other damage are finite in number, and each local job can finish between them.
 
-**Why.** Requests are never refused and service is bounded (6.1). A place is held only by a page that has work or owes an
-answer. A page that has work offers local work or a requestable chunk, and a page that owes an answer repeats one request.
-Under the delivery assumption each of them therefore yields a validated chunk, a settled chunk or a checked page. Between two
-damaging events there are at most N, N and P of those. So every *useful* stay of a page makes progress, and there are
-finitely many. A stay ends without being useful only when the application changes its selection first, which the third assumption
-limits.
+**Why.** Requests are never refused and nothing waits for ever (6.1). A stored page stays, so each page is fetched once. Then each accepted chunk
+leaves one fewer missing, and each recovery page is finished once. Only a restart or a failure adds missing chunks, and there are finitely many of those.
 
-The fairness bounds of section 6.1 hold for items that stay eligible. This proves an end, not a good speed. An application
-that changes pages after every answer can cause up to one full allowance of outstanding chunks to be sent for each chunk it
-keeps.
+Restarts that keep coming before the next checkpoint can prevent progress. With an adapter that declares *no bound*, a transfer finishes
+only if it runs once without an interruption.
 
 ## 7. Boundary examples
 

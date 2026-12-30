@@ -1,6 +1,7 @@
 # Proposal: configurable persistence policies
 
-**Status: proposal for owner review. Not normative. Nothing here is implemented, and no specification text has been changed.**
+**Status: superseded for V1 Draft 3 by [decision 0005](../../decisions/0005-simpler-storage-and-restart.md) (2026-12-30); see section 17.** Never approved or
+implemented. Kept for its analysis of Draft 2, its measurements and its test ideas.
 Prepared 2026-12-03 against specification `spec/v1` (V1 Draft 2 with the `cbd975a` clarifications; tree
 `73208d24…`), the Python library at `9e84376` and the Kotlin library 0.1.0-alpha.2. It answers the owner's
 "Configurable Persistence Architecture Proposal" assignment.
@@ -505,27 +506,14 @@ Adaptive batching, overlapping whole-object SHA-256 with reception, CRC-combine 
 Kotlin CPU optimizations, and any wire capability for completion durability. See `benchmarks/REPORT.md` §7 and
 `benchmarks/CRC32C_REPORT.md`.
 
-## 17. Changes needed if V1 Draft 3 is adopted (added 2026-12-29, not approved)
+## 17. What replaces this under V1 Draft 3 (2026-12-30, proposed)
 
-This proposal was written for Draft 2, where one request can cover the whole object. The
-[Draft 3 proposal](../proposals/v1-draft-3/STORAGE_AND_RESOURCES.md#6-progress-records) uses small rolling windows, so a flush
-before every request would cancel most of the benefit of batching. If both are adopted, read these sections as follows:
-
-| Section | Change |
+| This proposal | Draft 3 proposal |
 | --- | --- |
-| §5.3, flush triggers | Remove "before handing off any REQUEST_DATA". Add "before dropping a held checksum page" and "when no more chunks are expected" |
-| §5.3, no retransmission of pending chunks | Requests exclude pending chunks: the requested set is a subset of N \ (V ∪ P). No flush is needed to make that true |
-| §5.3, journal | The journal records additions only. Clears and phase changes are checkpoints. An invalid record followed by valid ones is reported and leads to the restore procedure |
-| §11 item 5 | Remove "before handing off a request" |
-| §11 item 7 | Replace "at request handoff no chunk is pending" with "a request never includes a pending chunk" |
-| §12, P2 tests | Replace the "before request handoff" trigger test with one showing that a request handed off while chunks are pending excludes them |
-| §5.3, replay | Safety must not depend on sequence numbers. If the lifecycle state in the newest checkpoint cannot be read, the transfer stays closed. An older checkpoint is never used |
-| §5.3, failed barrier | Discarding P stays right, because its chunks are requested and written again. A repeated barrier alone must not publish them |
-| §5.3, unclear commit | Before the destination is written again, settle it with a new checkpoint that excludes the unclear batch. This holds for added progress only: a clear, phase, recovery list, terminal decision or publication step is committed again instead |
-| §5.4 and §7.3, P3 | One barrier over the whole destination covers every write since acceptance. If it fails, or its success is not recorded, all of those chunks are uncertain: recheck them and write them again. A barrier after a restart does not make earlier writes durable by itself |
-| §7.3, content revalidation (D-4) | Adopted for Draft 3 as the uncertain set U, for every policy. Passing bytes are written again and flushed unless the adapter can read stable storage. This ends when the object is sealed: from PUBLISHING on nothing is rewritten |
-| §5.5, attestation | Becomes the application hand-over with a recorded reference. A P4 store can send a true COMPLETE but cannot repeat it after a restart |
-| §5.2, durable completion | P1–P3 need adapters and a state store that cover power loss, not only process death |
-| §8 and D-2, volatile completion | Draft 3 requires the application hand-over and has no `complete_on_volatile_verify`. Adding it back would be a separate owner decision |
+| P1 strict, P2 batched | One checkpoint interval; an interval of one octet is P1 |
+| P3 volatile progress | A very long interval. A crash then loses everything since the last checkpoint. There is no rechecking (D-4) |
+| P4 and attestation | *Hold COMPLETE*; required for memory stores. There is no `complete_on_volatile_verify` |
+| Flush before every request | Not needed: unsaved chunks are never requested |
+| Journal, sequence numbers, checkpoint generations | [Requirements](../proposals/v1-draft-3/STORAGE_AND_RESOURCES.md#6-records), not a format |
 
-The flush order, bytes before bits, is unchanged.
+The flush order, bytes before the record that claims them, is unchanged.

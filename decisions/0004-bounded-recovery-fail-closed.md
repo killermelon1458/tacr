@@ -30,14 +30,15 @@ cap in the protocol.
 
 ## How Draft 3 applies it
 
+Updated on 2026-12-30 for [decision 0005](0005-simpler-storage-and-restart.md), which keeps this policy and reaches it with fewer parts.
+
 | Direction | Proposed rule | Text |
 |---|---|---|
-| 1 | Uncertain chunks in RECEIVING and REPAIR are rechecked locally. An intact sealed object continues without being read | [PROTOCOL](../docs/proposals/v1-draft-3/PROTOCOL.md) 6.4 |
-| 2, 3, 7 | An older checkpoint is never used. An unreadable lifecycle state closes the transfer until the application sets it aside | PROTOCOL 6.4; [STORAGE](../docs/proposals/v1-draft-3/STORAGE_AND_RESOURCES.md) 6.1 |
-| 4 | A sealed object is never written again or reopened for repair | PROTOCOL 6.4 |
-| 4, 6 | The engine changes only names and ranges it holds in exclusive use. A published name is never taken back | STORAGE 5.1–5.5 |
-| 5 | Uncertain outcomes and failures delete nothing. The application disposes, or allows it in advance | PROTOCOL 6.5; STORAGE 2, 5.5 |
-| 8 | Removed paths, with their practical effect | [DESIGN](../docs/proposals/v1-draft-3/DESIGN.md) 3.10 |
+| 1 | Resume from the saved chunks. Only unsaved chunks and those near gaps are received again | [PROTOCOL](../docs/proposals/v1-draft-3/PROTOCOL.md) 6.4 |
+| 2, 3, 7 | An older record is never used. An unreadable lifecycle record closes the transfer until the application disposes of it. Damaged progress only forgets chunks | PROTOCOL 6.4; [STORAGE](../docs/proposals/v1-draft-3/STORAGE_AND_RESOURCES.md) 6 |
+| 4 | COMPLETE follows only from durable storage and records, or the application's confirmation. A finished object is never touched again | PROTOCOL 6.5 |
+| 4, 5, 6 | The engine owns no payload file, so it never renames, replaces or deletes one | STORAGE 5.1 |
+| 8 | Removed parts, with their practical effect | [DESIGN](../docs/proposals/v1-draft-3/DESIGN.md) 3.9 |
 
-No intended ARQS Chat workflow is compromised by these rules, as far as its source shows
+No intended ARQS Chat workflow is compromised, as far as its source shows, provided that the reach of damage is qualified for Android storage
 ([PLAN](../docs/proposals/v1-draft-3/PLAN.md) 3.2). That was read, not tested.

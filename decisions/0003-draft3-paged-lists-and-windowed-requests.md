@@ -1,7 +1,7 @@
 # V1 Draft 3: paged checksum lists and windowed requests
 
 **Scope: approved by the owner on 2026-12-29.** The owner brought manifest pagination and windowed requests into V1.
-**Design: proposed, revised three times after independent and adversarial reviews, awaiting a focused review.** Not approved for implementation. V1 is not frozen, and
+**Design: proposed, revised a fourth time on 2026-12-30 under [decision 0005](0005-simpler-storage-and-restart.md), awaiting a focused review.** Not approved for implementation. V1 is not frozen, and
 [Draft 2](../spec/v1/README.md) remains the active specification.
 
 Proposal: [docs/proposals/v1-draft-3](../docs/proposals/v1-draft-3/README.md).
@@ -23,23 +23,27 @@ Proposal: [docs/proposals/v1-draft-3](../docs/proposals/v1-draft-3/README.md).
 | Tying pages to the offer | Merkle root in the manifest; each page carries its proof (RFC 9162 tree shape, SHA-256) | A page can be checked alone, in any order, with a constant-size offer |
 | List form | Inline when it fits, otherwise paged, decided by N and B alone | No extra round trip for small transfers, and one valid encoding |
 | Requests | One REQUEST message: target, u64 start, bitmap | Removes the last message that grows with the object |
-| Page storage | Pages are a cache. A page keeps its place while it has selected work or owes an answer; by default an asked page answers once before it goes | No durable page tracking, no endless fetch-and-drop cycle, and no deadlock when the application jumps elsewhere |
-| Outstanding requests | The octets still owed are limited by configuration. Selection decides what is requested; late DATA is judged by its page | One request can cover 34 GB, and DATA carries no request number |
-| Sender pending work | One bit for every chunk and page, reserved before the offer | A valid request is never refused, so none can be starved |
-| Restore | Chunks in doubt move to a separate "uncertain" set and are rechecked locally when their page is there | Reported progress always describes good bytes, and only bad bytes are sent again |
-| Final authority | Only the whole-object SHA-256 leads to publication. A sealed object is never written again; in doubt, stable bytes decide, or the transfer pauses | Matching CRC-32Cs do not prove content, and an interrupted rewrite can destroy a good copy |
-| Completion | New PUBLISHING state; COMPLETE only after flushes that survive a power loss, or after the application confirms it holds the object durably under a recorded reference | A sender may delete its source on COMPLETE |
-| Failed flush | Write payload again, then flush. Flush names again, on adapters that declare this enough; a published name is never taken back. Record every intent before changing a name | A later flush can succeed without writing the lost change, and taking a name back can hit a foreign file |
-| File ownership | A contract for exclusive use, declared by the adapter. Never rename, replace or delete anything else, and nothing after an unclear outcome | Names, equal bytes and reused file numbers prove nothing, and a check can be out of date when the action follows |
-| Admission | Size estimate and storage reservation are separate; three shared budgets. After a restart, occupied storage is counted before anything more is reserved, for new and existing transfers | The offer's numbers cannot show what an adapter will use |
-| Progress records | Required guarantees, not a format: records only add, clears are checkpoints, unclear commits are settled first, an older checkpoint is never used | A lost, late or damaged record can never bring back a damaged chunk or undo a decision |
-| Recovery | Pages are checked against stored bytes one at a time, together with repair | Bounded memory |
+| Page storage | Every verified page stays on disk until the download ends; one is in memory | Nothing competes for places, so nothing can get stuck |
+| How much to request | The application decides. Selection controls what is requested; late DATA for a missing chunk is kept | DATA carries no request number |
+| Sender pending work | One bit for every chunk and page, reserved before the offer. Service rotates | A valid request is never refused, so none can be starved |
+| Restart | Chunks near missing ones are received again, within the reach that the adapter declares | The saved list already shows what an interrupted write can have hit |
+| Final authority | Only the whole-object SHA-256 leads to success. The engine never touches the object afterwards | Matching CRC-32Cs do not prove content |
+| Completion | COMPLETE needs durable storage and records, or is held until the application confirms | A sender may delete its source on COMPLETE |
+| File ownership | The application supplies, names and moves the file | The engine then has nothing to publish, recognize or clean up |
+| Admission | Size estimate and reservation are separate. One engine counts everything it owns before it accepts more | The offer's numbers cannot show what an adapter will use |
+| Records | One lifecycle record that fails closed; saved chunks that can only be forgotten; one checkpoint interval | A lost, late or damaged record can never bring back a damaged chunk or undo a decision |
+| Recovery | SHA-256 pages in order, each compared with stored bytes and repaired; starts again after a restart | Bounded memory and nothing more to save |
 | Repair check | SHA-256 alone | The CRC-32C list need not be available during recovery |
-| Recovery root | Computed only when recovery is needed, as in decision 0001, by one bounded job per incarnation. Its tag and root are committed, and every page is checked against them before it is sent | Normal transfers do not compute it, repeated requests cannot cause repeated work, and a damaged stored list cannot produce a second root |
+| Recovery list | Calculated only when needed, as in decision 0001, and never stored. Each page is compared with the tree of one checked pass | Normal transfers do not compute it, and a changed source cannot produce a second list |
 | Index width | u64 | u32 would cap objects at 4.2 TB with 1 KiB messages |
 | Build mismatch | New SHA-256 prefix `TACR-V1-D3` + NUL | Draft 2 and Draft 3 builds reject each other's offers at once |
 
 Alternatives and costs are in the proposal's [DESIGN.md](../docs/proposals/v1-draft-3/DESIGN.md).
+
+## Earlier owner directions
+
+The three sections below are history. Where [decision 0005](0005-simpler-storage-and-restart.md) differs, it applies: above all for rechecking uncertain chunks,
+the space reservation for the recovery list, and publication.
 
 ## Owner direction after the audit (2026-12-29)
 

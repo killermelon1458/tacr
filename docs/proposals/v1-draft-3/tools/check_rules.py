@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Directed, deterministic regressions for the PROPOSED V1 Draft 3, one group per finding or family of findings.
+"""Directed, deterministic regressions for the PROPOSED V1 Draft 3, one group per mechanism.
 
-Where practical each test first runs the earlier rule and requires it to FAIL in the way the review described, then
-runs the corrected rule. These are design models; passing says nothing about a real disk, database or library.
-check_storage.py holds the groups about files, hand-over, progress records and budgets.
+Where practical a group first runs an earlier rule and requires it to FAIL, then runs the present rule. These are design
+models; passing says nothing about a real disk, database or library. check_crash.py covers crashes and saved progress.
 Usage: check_rules.py [name ...]     names: see TESTS at the end; the default is all of them
 """
-import copy
 import hashlib
 import itertools
 import json
@@ -15,34 +13,19 @@ import random
 import sys
 
 from check_layout import PREFIX, chunk_count, fold, leaf, page_layout, plan, proof, root
-from check_lifecycle import WRITING, Crash, Receiver, Sender
-from check_storage import Budget, affected
+from check_lifecycle import Crash, Receiver, Sender
 
 GiB = 2**30
 
 
-def dead_at(*points):
-    """Fault hook: die at each named point in turn, once."""
-    left = list(points)
-
-    def fault(point):
-        if left and point == left[0]:
-            left.pop(0)
-            return True
-        return False
-    return fault
-
-
-def finish(r, supply=lambda i: i, select_all=True, limit=2000):
+def finish(r, supply=lambda i: i, limit=3000):
     """A perfect sender and an application that keeps going. Returns the chunks and pages that had to be sent."""
     chunks = pages = 0
-    if select_all:
-        r.select(None)
     for _ in range(limit):
         try:
             while r.work():
                 r.check()
-            if r.phase in ("VERIFIED", "FAILED"):
+            if r.phase in ("HELD", "VERIFIED", "FAILED"):
                 r.check()
                 return chunks, pages
             for m in r.retry(random.Random(0)):
@@ -59,141 +42,19 @@ def finish(r, supply=lambda i: i, select_all=True, limit=2000):
         except Crash:
             r.restart()
         r.check()
-    raise AssertionError(f"no end: {r.phase}, {len(r.valid)} of {r.n}")
+    raise AssertionError(f"no end: {r.phase}, {len(r.missing())} of {r.n} missing")
 
 
-# --- B1, A10: restored progress -----------------------------------------------------------------------------
-def b1():
-    old = Receiver(4, None, 2)  # B=137, N=4: the first rule only removed pages from K
-    old.phase, old.rlist, old.valid, old.bytes.disk = "REPAIR", 0, {0, 2, 3}, [-1000, None, 2, 3]
-    try:
-        old.check()
-        raise SystemExit("B1: the earlier rule was expected to report damaged progress")
-    except AssertionError:
-        pass
-
-    count = paused = 0
-    for phase, evidence, quiet, durable, reads, death, damaged, power in itertools.product(
-            ("RECEIVING", "VERIFY_NORMAL", "WAIT_RECOVERY", "REPAIR", "VERIFY_REPAIR", "PUBLISHING"), (0, 1), (0, 1), (0, 1), (0, 1),
-            ((), ("restore",), ("before-commit",), ("after-commit",), ("before-write",), ("write",),
-             ("restore", "before-commit", "write", "after-commit")),
-            ((), (0,), (1, 3), ((0, -1, False),)), (None, (), (2,))):
-        if quiet and not evidence and damaged and phase not in WRITING:
-            continue  # the adapter promises that this cannot happen
-        r = Receiver(4, 2, 2, cache=2, durable_pages=bool(durable), evidence=bool(evidence), quiet=bool(quiet),
-                     durable_reads=bool(reads))
-        hole = {2} if phase in ("RECEIVING", "REPAIR") else set()
-        r.phase, r.valid = phase, {0, 1, 2, 3} - hole
-        r.bytes.cache, r.bytes.disk = ([None if i in hole else i for i in range(4)] for _ in range(2))
-        if phase in ("REPAIR", "VERIFY_REPAIR"):
-            r.rlist, r.recoveries, r.checked = 0, 1, {0, 1}
-        r.held = {(r.kind(), 0): False, (r.kind(), 1): False}
-        r.restart(damaged, power)
-        hurt = {d[0] if isinstance(d, tuple) else d for d in damaged}
-        assert r.restoring and r.status() is None and not r.retry()
-        r.receive(("DATA", 2, 2))
-        assert 2 not in r.valid or 2 not in hole, "input is ignored while restoring"
-        r.fault = dead_at(*death)
-        while r.restoring and not r.waiting:
-            try:
-                r.work()
-            except Crash:
-                r.restart()
-        assert not r.writes, "a restore writes no payload"
-        r.check()
-        count += 1
-        if phase == "PUBLISHING":  # sealed: read at most, never written, never reopened
-            r.fault = dead_at()
-            in_doubt = hurt if evidence else not quiet
-            if in_doubt and not reads:
-                assert r.waiting and r.phase == "PUBLISHING" and not r.work() and not r.retry()
-                r.abandon()
-                paused += 1
-            else:
-                assert r.phase == ("FAILED" if hurt else "PUBLISHING"), (damaged, evidence, quiet, reads)
-                finish(r)
-            assert not r.writes and r.phase in ("ABANDONED", "FAILED", "VERIFIED")
-            continue
-        assert not r.valid & hurt, "damage counts as valid"
-        assert not (r.phase == phase and phase.startswith("VERIFY") and len(r.valid) < 4)
-        sent, _ = finish(r)
-        assert r.phase == "VERIFIED" and r.recoveries <= 1
-        if phase != "WAIT_RECOVERY":
-            assert sent <= len(hole | hurt) + 1, (sent, phase, damaged)
-
-    # Rechecking holds one chunk at a time: read, write, flush, commit. Then stop at every step and change what readers see.
-    r = Receiver(6, None, None)
-    r.phase, r.valid, r.bytes.cache, r.bytes.disk = "RECEIVING", set(range(6)), list(range(6)), list(range(6))
-    r.restart()
-    steps, read, write = [], r.read, r.write
-    r.read = lambda i: steps.append(("read", i)) or read(i)
-    r.write = lambda i, v: steps.append(("write", i)) or write(i, v)
-    r.work()
-    assert not steps, "the restore itself reads nothing"
-    while r.uncertain:
-        r.work()
-    assert steps == [(what, i) for i in range(6) for what in ("read", "write")]
-    for repaired, first, second, change in itertools.product((0, 1), *[("before-write", "write", "before-commit", "after-commit",
-                                                                       "restore")] * 2, (-3, -1003, None)):
-        r = Receiver(4, None, None)
-        r.phase, r.valid = ("REPAIR", {0, 1, 2, 3}) if repaired else ("RECEIVING", {0, 1, 2, 3})
-        if repaired:
-            r.rlist, r.recoveries, r.checked = 0, 1, {0}
-        r.bytes.cache, r.bytes.disk = list(range(4)), list(range(4))
-        r.restart((), ())
-        r.fault, crash_restart = dead_at(first, second), r.restart
-
-        def restart():
-            r.bytes.cache[2] = r.bytes.disk[2] if change is None else change  # readers now see something else
-            crash_restart()
-        r.restart = restart
-        finish(r)
-        assert r.phase == "VERIFIED" and r.whole(r.bytes.disk) and r.recoveries <= 1
-
-    # Evidence must name every chunk that shares a damage unit with the write, not only the written one.
-    for named, honest in (((1,), False), (affected(5, 5, 4, 15, 5), True)):
-        r = Receiver(3, None, None, evidence=True)
-        r.phase, r.valid, r.bytes.cache, r.bytes.disk = "RECEIVING", {0, 2}, [0, None, 2], [-1000, None, -1002]
-        r.damage, r.restoring = set(named), True
-        r.work()
-        try:
-            r.check()
-            assert honest
-        except AssertionError:
-            assert not honest, "neighbours of the written chunk are named too"
-
-    # Only missing or damaged bytes travel again. The earlier rule cleared everything it could not recheck at once.
-    def paged(**kw):
-        r = Receiver(64, 8, 8, cache=1, **kw)
-        r.phase, r.valid = "RECEIVING", set(range(48))
-        r.bytes.cache = [i if i < 48 else None for i in range(64)]
-        r.bytes.disk = list(r.bytes.cache)
-        return r
-    r = paged()
-    r.restart([5])
-    r.valid = set()   # the earlier rule
-    r.restoring, r.damage = False, set()
-    earlier, _ = finish(r)
-    r = paged()
-    r.restart([5])
-    r.work()
-    assert r.status() == (0, 48), "uncertain chunks are shown apart from validated ones"
-    r.receive(("PAGE", "crc", 0, True))
-    assert not [m for m in r.retry() if m[1] == "chunk"], "the page is here, so its chunks are rechecked before any request"
-    now, _ = finish(r)
-    assert (earlier, now) == (64, 17)
-
-    # Readers see good bytes that never reached the disk. Rechecking without writing them again proves nothing.
-    for reads in (False, True):
-        r = Receiver(1, None, None, durable_reads=reads)
-        r.phase, r.uncertain, r.bytes.cache, r.bytes.disk = "RECEIVING", {0}, [0], [None]
-        r.work()
-        r.check()
-        assert (0 in r.valid) != reads, "written again, or seen to be absent"
-    return f"earlier rule reproduced; {count} restore cases, {paused} paused with nothing written; 17 chunks sent again, not 64"
+def loaded(r, phase, saved, values=None):
+    """Put a receiver into a phase with this saved set and these stored bytes."""
+    values = list(range(r.n)) if values is None else values
+    r.phase, r.log_disk, r.log_seen, r.saved = phase, frozenset(saved), frozenset(saved), frozenset(saved)
+    r.bytes.cache = [values[i] if i in saved else None for i in range(r.n)]
+    r.bytes.disk = list(r.bytes.cache)
+    return r
 
 
-# --- R1: a whole-object mismatch cannot be overruled -----------------------------------------------------------
+# --- Only the whole-object SHA-256 leads to success ------------------------------------------------------------------
 def crc32c(data):
     crc = 0xFFFFFFFF
     for byte in data:
@@ -213,14 +74,14 @@ class Real(Receiver):
         self.digest = hashlib.sha256(b"".join(chunks)).digest()
 
     def passes(self, kind, i, value):
-        return value is not None and (crc32c(value) == self.crcs[i] if kind == "crc"
-                                      else hashlib.sha256(value).digest() == self.shas[i])
+        return isinstance(value, bytes) and (crc32c(value) == self.crcs[i] if kind == "crc"
+                                             else hashlib.sha256(value).digest() == self.shas[i])
 
     def whole(self, values):
-        return None not in values and hashlib.sha256(b"".join(values)).digest() == self.digest
+        return all(isinstance(v, bytes) for v in values) and hashlib.sha256(b"".join(values)).digest() == self.digest
 
 
-def collision():
+def collision_pair():
     path = pathlib.Path(__file__).resolve().parents[4] / "spec/v1/test-vectors/integrity.json"
     pair = json.loads(path.read_text())["collision"]
     good, bad = bytes.fromhex(pair["original_hex"]), bytes.fromhex(pair["modified_hex"])
@@ -229,89 +90,48 @@ def collision():
     return good, bad
 
 
-def r1():
-    good, bad = collision()
-    chunks = [good, b"other"]
+POINTS = ("write", "before-flush", "after-flush", "before-save", "after-save", "check", "restore", "before-commit", "after-commit")
 
-    class Earlier(Real):
-        def restore(self):  # ee48927: when the whole check fails, passing CRCs still prove every chunk
-            lost = {i for i in self.valid if not self.passes("crc", i, self.read(i))}
-            self.commit(phase="FAILED" if lost else self.phase, restoring=False)
 
-    def at(cls, repaired, width, held, sealed=True, **kw):
-        r = cls(chunks, e_crc=width, e_sha=width, cache=2, durable_pages=held, **kw)
-        r.phase, r.valid = "PUBLISHING" if sealed else "VERIFY_REPAIR" if repaired else "VERIFY_NORMAL", {0, 1}
-        r.bytes.cache, r.bytes.disk = list(chunks), list(chunks)
-        if repaired:
-            r.rlist, r.recoveries, r.checked = 0, 1, set(r.all_pages("sha"))
-        if width and held:
-            r.held = {(r.kind(), p): False for p in range(2)}
-        return r
-
-    r = at(Earlier, False, None, False)
-    r.restart([(0, bad, True)])
-    while r.work():
-        pass
-    assert r.phase == "VERIFIED" and not r.whole(r.bytes.disk), "the earlier rule should accept the collision"
-
-    ends, cases = {}, 0
-    for sealed, repaired, width, held, exposed, evidence, reads, visible in itertools.product(
-            (0, 1), (0, 1), (None, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 1)):
-        if exposed and not sealed:
-            continue
-        r = at(Real, repaired, width, bool(held), sealed, evidence=bool(evidence), durable_reads=bool(reads))
-        r.exposed = bool(exposed)
-        r.restart([(0, bad, bool(visible))])
-        if sealed:
-            while r.work():
-                pass
-            if reads:
-                assert (r.phase, r.reason) == ("FAILED", "STORAGE_LOST")
-            else:  # the application may still confirm a copy that it made and checked itself
-                assert r.waiting and r.phase == "PUBLISHING"
-                r.confirm() if exposed and r.whole(r.bytes.cache) else r.abandon()
-                assert r.phase == ("VERIFIED" if exposed and not visible else "ABANDONED")
-            assert not r.writes and r.bytes.disk[0] == bad, "a sealed object is never written"
-        else:
-            sent, _ = finish(r, lambda i: chunks[i])
-            hidden = not visible and not reads  # readers still see the good bytes, which are written again
-            assert (r.phase, r.recoveries, sent) == (("VERIFIED", int(repaired), 0) if hidden else ("VERIFIED", 1, 1))
-        ends[r.phase] = ends.get(r.phase, 0) + 1
-        cases += 1
-    for repaired, kw in itertools.product((0, 1), ({"evidence": True}, {"quiet": True})):
-        r = at(Real, repaired, 1, False, **kw)  # an ordinary stop: an intact sealed object goes on without being read
-        r.read = lambda i: 1 / 0
-        r.restart()
-        while r.work():
-            pass
-        assert r.phase == "VERIFIED" and not r.writes
-
-    # The offered CRC-32C of chunk 0 belongs to wrong bytes. SHA-256 alone decides once the recovery list is accepted.
-    wrong = b"wrong byt"
-    stops = 0
-    for point, nth, power in itertools.product(("before-write", "write", "check", "restore", "before-commit", "after-commit",
-                                                "publish"), range(6), (None, ())):
-        r = Real(chunks, crcs=[crc32c(wrong), crc32c(chunks[1])], e_crc=None, e_sha=1, cache=1, quiet=True)
+def collision():
+    """The fixture arrives as DATA, or an offered CRC-32C belongs to wrong bytes. Stop at every step, twice."""
+    good, bad = collision_pair()
+    chunks, wrong = [good, b"other", b"third"], b"wrong byt"
+    stops = cases = 0
+    for first, second, nth, width, power, reach, hold, wrong_crc in itertools.product(
+            (None, *POINTS), (None, "write", "after-commit"), range(3), (None, 1, 2), (None, ()), (0, 1, None), (0, 1), (0, 1)):
+        crcs = [crc32c(wrong), *map(crc32c, chunks[1:])] if wrong_crc else None
+        r = Real(chunks, crcs=crcs, e_crc=width, e_sha=width, reach=reach, hold=bool(hold), interval=1 if nth % 2 else 10**9)
         r.receive(("MANIFEST",))
-        left = [nth]
+        left = [(p, nth) for p in (first, second) if p]
 
         def fault(p):
-            if p == point and r.rlist is not None:
-                left[0] -= 1
-                return left[0] == -1
+            if left and p == left[0][0]:
+                if left[0][1] == 0:
+                    left.pop(0)
+                    return True
+                left[0] = (p, left[0][1] - 1)
             return False
-        r.fault = fault
-        plain_restart = r.restart
-        r.restart = lambda: plain_restart((), power)
-        finish(r, lambda i: wrong if i == 0 and r.rlist is None else chunks[i])
-        assert r.phase == "VERIFIED" and r.whole(r.bytes.disk) and not r.passes("crc", 0, r.bytes.disk[0])
-        stops += left[0] < 0
-    assert stops >= 20, stops
-    return f"earlier rule verifies the fixture; {cases} cases never do ({ends}); SHA-only repair through {stops} stops"
+        plain = r.restart
+        r.fault, r.restart = fault, lambda: plain(power)
+        r.damage = lambda i: [] if reach == 0 else [j for j in range(3) if reach is None or abs(i - j) <= reach]
+        finish(r, lambda i: chunks[i] if i or r.rlist is not None else wrong if wrong_crc else bad)
+        assert r.phase == ("HELD" if hold else "VERIFIED") and r.rlist == 0 and r.whole(r.bytes.disk)
+        stops += (first is not None) + (second is not None) - len(left)
+        cases += 1
+    # Repair that still does not match ends the transfer. There is no second recovery.
+    r = loaded(Receiver(1, None, None), "REPAIR", {0}, [-1])
+    r.rlist, r.have, r.checked = 0, True, True
+    r.receive(("DATA", 0, -1))
+    r.work()
+    r.phase = "VERIFY_REPAIR"
+    r.work()
+    assert (r.phase, r.reason) == ("FAILED", "INTEGRITY_INCONSISTENCY")
+    return f"{cases:,} runs through {stops:,} stops always repair the fixture and never accept it"
 
 
-# --- H1: admission ------------------------------------------------------------------------------------------
-def h1():
+# --- Nothing waits for ever ---------------------------------------------------------------------------------------------
+def starvation():
     budget, n = 1024, 7865
     window = 8 * (budget - 41)
     assert window == 7864 and chunk_count(n * 984, 984) == n
@@ -326,248 +146,154 @@ def h1():
 
     s = Sender(n, None, None)
     s.receive(("REQUEST", "chunk", range(window)))
-    served = None
-    for pull in range(1, 2 * window):
+    for pull in range(1, 2 * n):
         _, i, _ = s.pull()
         if i == window:
-            served = pull
             break
         s.receive(("REQUEST", "chunk", (i,)))
         s.receive(("REQUEST", "chunk", (window,)))
-    assert served == n, served
+    else:
+        raise AssertionError("the last chunk is never served")
 
-    # Every class saturated and re-raised before every pull: each item is served within classes x items pulls.
+    # Every item of every class is asked for again before every pull. Each one is still served, again and again.
     s = Sender(60, 7, 3, gen_steps=1)
-    worst, waiting, limit = 0, {}, 5 * 60
-    for pull in range(4000):
+    served = {}
+    for _ in range(4000):
         s.receive(("REQUEST_RECOVERY",))
         s.bits["manifest"][0] = 1
         for target, count in (("chunk", 60), ("crc", 9), ("sha", 20)):
             s.receive(("REQUEST", target, range(count)))
-            for i in range(count):
-                waiting.setdefault((target, i), pull)
         s.work()
         m = s.pull()
-        key = {"DATA": ("chunk", m[1] if len(m) > 1 else 0), "PAGE": (m[1:3])}.get(m[0])
-        if key:
-            worst = max(worst, pull - waiting.pop(key))
-    assert worst <= limit and all(4000 - t <= limit for t in waiting.values())
-    # The bound is per transfer (A13). An engine that serves T transfers in turn needs T times as many pulls.
-    fleet = [Sender(1, None, None) for _ in range(6)]
+        key = m[:2] if m[0] == "DATA" else m[:3] if m[0] == "PAGE" else m[:1]
+        served[key] = served.get(key, 0) + 1
+    assert len(served) == 60 + 9 + 20 + 2 and min(served.values()) >= 2
+    fleet = [Sender(1, None, None) for _ in range(6)]  # one engine, several transfers: they take turns
     for t in fleet:
         t.bits["manifest"][0] = 1
         t.receive(("REQUEST", "chunk", (0,)))
-    order = [k % 6 for k in range(60) if fleet[k % 6].pull()]
-    assert order == list(range(6)) * 2, "every transfer is served once per round"
-    assert len(order) == 12 > 5 * 1, "so 5 pulls cannot serve them all, and 5*T*m can"
+    assert [k % 6 for k in range(60) if fleet[k % 6].pull()] == list(range(6)) * 2
     s.restart()
     assert s.pull() is None, "nothing pending survives a restart; receivers ask again"
-    return f"earlier rule refused {refused:,} of {refused:,}; now served at pull {served:,}; worst mixed wait {worst} of {limit}"
+    return f"the earlier rule refused chunk 7,864 on all {refused:,} tries; now served, like all {len(served)} items asked for without end"
 
 
-# --- H2, R4, A2, A12: which pages stay --------------------------------------------------------------------------
-class Pinned(Receiver):
-    """ee48927: a page with any missing chunk stays until it is productive, whatever the application selected."""
+# --- Pages stay until the download ends --------------------------------------------------------------------------------
+class PageStore:
+    """One possible layout: a slot per page with the page index, the leaf digest and the entries."""
 
-    def needed(self, kind, p):
-        return kind == self.kind() and ((kind == "sha" and p not in self.checked) or any(i not in self.valid for i in self.span(kind, p)))
+    def __init__(self, n, budget):
+        _, self.width, self.count = page_layout(1, n, budget)
+        self.n, self.size = n, 40 + 4 * self.width
+        self.raw = bytearray(self.size * self.count)
 
-    def droppable(self, key):
-        return not self.needed(*key)
+    def entries(self, p):
+        return 4 * min(self.width, self.n - p * self.width)
+
+    def put(self, p, entries):
+        slot = p.to_bytes(8, "big") + leaf(1, entries) + entries
+        self.raw[p * self.size:p * self.size + len(slot)] = slot
+
+    def get(self, p):
+        slot = self.raw[p * self.size:p * self.size + 40 + self.entries(p)]
+        entries = bytes(slot[40:])
+        return entries if slot[:8] == p.to_bytes(8, "big") and slot[8:40] == leaf(1, entries) else None
 
 
-def h2():
-    n, width = 246, 237
-    assert page_layout(1, n, 1024) == (1, width, 2)
-    held, discarded = 0, 0  # first version: only the current selection pins a page
+def pages():
+    n, budget = 500, 1024
+    store = PageStore(n, budget)
+    lists = [bytes(random.Random(p).randbytes(store.entries(p))) for p in range(store.count)]
+    assert store.count == 3 and [store.get(p) for p in range(3)] == [None] * 3, "an empty slot is not a page"
+    for p in range(3):
+        store.put(p, lists[p])
+    assert [store.get(p) for p in range(3)] == lists
+    flips = 0
+    for at in range(0, store.size * 2 + 40 + store.entries(2)):
+        store.raw[at] ^= 1 << at % 8
+        p = at // store.size
+        assert store.get(p) is None and all(store.get(q) == lists[q] for q in range(3) if q != p)
+        store.raw[at] ^= 1 << at % 8
+        flips += 1
+    store.raw[:store.size] = store.raw[store.size:2 * store.size]
+    assert store.get(0) is None, "a page in the wrong place is not used"
+
+    # Earlier rules: one place that the current selection claims, or a page that stays until it was useful.
+    held, discarded = 0, 0
     for _ in range(100):
-        wanted, held = held, 1 - held   # request a hole on the held page, then switch before its DATA arrives
+        wanted, held = held, 1 - held
         discarded += wanted != held
     assert discarded == 100
-
-    r = Receiver(n, width, None, cache=1)
+    # Now an application that jumps after every request keeps every answer (B = 1,024, N = 246, two pages).
+    r = Receiver(246, 237, None, interval=16)
     r.receive(("MANIFEST",))
-    turns, page = 0, 0
-    while r.phase == "RECEIVING":  # the same application wants to switch after every request
-        r.select(r.span("crc", page))
-        r.receive(("PAGE", "crc", page, True))
-        r.select({next(i for i in r.span("crc", page) if i not in r.valid)})
-        (_, _, (hole,)), = [m for m in r.retry(random.Random(1)) if m[1] == "chunk"]
-        other = 1 - page if any(i not in r.valid for i in r.span("crc", 1 - page)) else page
-        r.select(r.span("crc", other))
-        assert ("crc", page) in r.held, "a page that owes an answer stays"
-        r.receive(("PAGE", "crc", other, True))
-        r.receive(("DATA", hole, hole))
-        assert hole in r.valid
-        page, turns = other, turns + 1
-    assert turns == n
-
-    # Recovery with nothing missing: V is full, and one SHA-256 page is lost repeatedly.
-    r = Receiver(6, None, 2, cache=1, evidence=True)
-    r.phase, r.rlist, r.recoveries, r.valid = "REPAIR", 0, 1, set(range(6))
-    r.bytes.cache, r.bytes.disk = list(range(6)), list(range(6))
-    for _ in range(5):
-        assert r.retry(window=1)[0][:2] == ("REQUEST", "sha"), "unchecked pages are requested with no holes"
-        r.restart()
-        r.work()
-    for p in range(3):
-        r.receive(("PAGE", "sha", p, True))
-        assert r.work() and p in r.checked  # local work, no further message
-    assert r.work() and r.phase == "VERIFY_REPAIR"
-
-    # A page of the list that no longer governs the phase must not hold the only slot (found by the random model).
-    r = Receiver(4, 2, 2, cache=1, durable_pages=True)
-    r.phase, r.rlist, r.recoveries, r.held = "REPAIR", 0, 1, {("crc", 1): False}
-    r.receive(("PAGE", "sha", 0, True))
-    assert ("sha", 0) in r.held
-    return f"first rule discarded {discarded} of 100; now {turns} of {turns} accepted with one slot"
-
-
-def r4():
-    """Selections: a stale page, a seek before and after a request, lost requests, sparse work, 1, 2 and 4 slots."""
-    def jump(cls, slots, asked, lose, supersede):
-        """Hold pages 0.., perhaps request from them, then want page 7 first. Returns page 7 deliveries and chunks."""
-        r = cls(64, 8, None, cache=slots)
-        r.receive(("MANIFEST",))
-        for p in range(slots):
-            r.receive(("PAGE", "crc", p, True))
-        if asked:
-            r.retry(random.Random(3), window=64)  # handed off, and lost
-        r.select(range(56, 64), supersede) if cls is Receiver else r.select(range(56, 64))
-        rounds, sent = 0, 0
-        while not set(range(56, 64)) <= r.valid and rounds < 2000:
-            rounds += 1
-            for m in r.retry(random.Random(rounds)):
-                if rounds <= lose:
-                    continue
-                if m[1] == "chunk":
-                    for i in m[2]:
-                        r.receive(("DATA", i, i))
-                        sent += 1
-            r.receive(("PAGE", "crc", 0, True))  # a stale page that is no longer selected
-            r.receive(("PAGE", "crc", 7, True))
-        return rounds, sent, len(r.valid)
-
-    for slots in (1, 2, 4):
-        assert jump(Pinned, slots, False, 0, False) == (2000, 0, 0), "the earlier rule sends nothing for ever"
-    worst = extra = cases = 0
-    for slots, asked, lose, supersede in itertools.product((1, 2, 4), (False, True), (0, 5), (False, True)):
-        rounds, sent, valid = jump(Receiver, slots, asked, lose, supersede)
-        assert rounds <= lose + 12 and valid - 8 <= (slots if asked and not supersede else 0), (rounds, sent, valid)
-        worst, extra, cases = max(worst, rounds - lose), max(extra, valid - 8), cases + 1
-
-    # Only chunk 245 is selected. A stale genuine page 0 arrives before the requested page 1 (B = 1,024, one slot).
-    for cls, enough in ((Pinned, False), (Receiver, True)):
-        r = cls(246, 237, None, cache=1)
-        r.receive(("MANIFEST",))
-        r.select({245})
-        r.receive(("PAGE", "crc", 0, True))
-        for _ in range(50):
-            r.receive(("PAGE", "crc", 1, True))
-            for m in r.retry():
-                if m[1] == "chunk":
-                    assert m[2] == {245}, "nothing outside the selection is requested"
-                    r.receive(("DATA", 245, 245))
-        assert (r.valid == {245}) == enough
-    # Withdrawn before anything was requested: the page goes at once. A selection of nothing requests nothing.
-    r.select({3})
-    r.receive(("PAGE", "crc", 0, True))
-    r.select(())
-    assert not r.held and r.retry() == []
-
-    # An unselected page followed by delayed, correct DATA changes nothing at all (B = 1,024, N = 246).
-    r = Receiver(246, 237, None, cache=1)
+    rng, sent = random.Random(1), 0
+    while r.phase == "RECEIVING" and r.missing():
+        r.select({rng.choice(sorted(r.missing()))})
+        asked = r.retry(rng)
+        assert all(m[2] <= r.selected for m in asked if m[1] == "chunk"), "only selected chunks are requested"
+        r.select({rng.choice(sorted(r.missing()))})  # it jumps before the answer arrives
+        for m in asked:
+            for i in m[2]:
+                r.receive(("PAGE", "crc", i, True) if m[1] == "crc" else ("DATA", i, i))
+                sent += m[1] == "chunk"
+    assert sent == 246 and len(r.cache) == 2
+    # A stale page does not block the wanted one; both stay.
+    r = Receiver(64, 8, None)
     r.receive(("MANIFEST",))
-    r.select({245})
-    r.receive(("PAGE", "crc", 0, True))
-    r.receive(("DATA", 0, 0))
-    assert not r.held and not r.valid and not r.writes
-
-    # Selection decides what is requested. What arrives late is judged by its page alone (the third review's trace).
-    r.select({0, 1})
-    r.receive(("PAGE", "crc", 0, True))
-    assert r.retry(window=9) == [("REQUEST", "chunk", {0, 1})]
-    r.select({1}, supersede=True)
-    r.receive(("DATA", 0, 0))
-    assert r.valid == {0} and r.retry(window=9) == [("REQUEST", "chunk", {1})], "kept, but not requested again"
-    r.select({245}, supersede=True)
-    r.receive(("DATA", 1, 1))
-    assert r.valid == {0} and not r.held, "its page is gone, so it is dropped"
-
-    # A stable selection cannot fetch a page and give it up again without using it, whatever the work is.
-    for kind, prepare in (("crc", {}), ("crc", {"uncertain": {0, 1}}), ("sha", {"phase": "REPAIR", "rlist": 0, "valid": {0, 1, 2, 3}})):
-        r = Receiver(4, 2, 2, cache=1)
-        r.phase, r.bytes.cache, r.bytes.disk = "RECEIVING", [0, 1, 2, 3], [0, 1, 2, 3]
-        for name, value in prepare.items():
-            setattr(r, name, value)
-        r.receive(("PAGE", kind, 0, True))
-        assert not r.release((kind, 0)) and (kind, 0) in r.held, "not before it has been useful"
-        if prepare:
-            r.work()                    # one uncertain chunk settled, or the page checked against stored bytes
-        else:
-            r.retry(window=1)
-            assert not r.release((kind, 0))
-            r.receive(("DATA", 0, 0))
-        assert r.release((kind, 0))
-
-    # The limit counts octets that are still owed, with a shorter last chunk. Below one chunk it is refused.
-    for limit, sizes in ((10, [1, 1, 1]), (13, [2, 1]), (20, [2, 1]), (23, [3]), (99, [3])):
-        r = Receiver(3, None, None, chunk=10, tail=3, limit=limit)
-        r.receive(("MANIFEST",))
-        got = []
-        while r.phase == "RECEIVING":
-            (_, _, batch), = r.retry(window=9)
-            assert sum(map(r.size, batch)) <= limit
-            got.append(len(batch))
-            for i in batch:
-                r.receive(("DATA", i, i))
-        assert got == sizes, (limit, got)
-    for n, limit, fits in ((3, 9, False), (3, 10, True), (1, 3, True), (1, 2, False)):
-        try:
-            Receiver(n, None, None, chunk=10, tail=3, limit=limit)
-            assert fits
-        except ValueError:
-            assert not fits
-    # Not a limit on what is in flight: superseded answers still travel, one more for every change of mind.
-    r, flying = Receiver(64, 8, None, cache=1, limit=1), 0
-    r.receive(("MANIFEST",))
-    for p in range(8):
-        r.select(r.span("crc", p), supersede=True)
+    r.select(range(56, 64))
+    for p in (0, 7):
         r.receive(("PAGE", "crc", p, True))
-        flying += sum(m[1] == "chunk" for m in r.retry(window=1))
-        assert sum(len(r.open(k)) for k in r.asked) == 1
-    assert flying == 8
+    assert r.retry(window=64) == [("REQUEST", "chunk", set(range(56, 64)))]
+    r.receive(("DATA", 0, 0))
+    assert r.status() == (1, 0), "late DATA for a missing chunk counts whenever its entry is there"
+    r.receive(("DATA", 9, 9))
+    assert r.status() == (1, 0) and r.writes == 1, "without its entry it is dropped, and nothing is written"
+    r.receive(("DATA", 0, 0))
+    assert r.writes == 1, "a duplicate is not written again"
+    r.select(())
+    assert r.retry() == [], "an empty selection requests nothing"
+    # What is saved, what is not saved yet, and nothing at all while the transfer is closed.
+    q = Receiver(4, None, None, interval=2, reach=0)
+    q.receive(("MANIFEST",))
+    q.receive(("DATA", 0, 0))
+    assert q.status() == (0, 1) and q.retry(window=9) == [("REQUEST", "chunk", {1, 2, 3})], "not saved, and not requested"
+    q.receive(("DATA", 1, 1))
+    q.receive(("DATA", 2, 2))
+    assert q.status() == (2, 1)
+    q.restart()
+    assert q.status() is None and q.retry() == []
+    q.receive(("DATA", 3, 3))
+    q.work()
+    assert q.status() == (2, 0) and q.writes == 3, "input is ignored while closed; the unsaved chunk is missing again"
+    # A page that was damaged in the store is fetched again.
+    r.select(None)
+    r.cache[0] = False
+    assert ("REQUEST", "crc", {0}) in [(*m[:2], {min(m[2])}) for m in r.retry(random.Random(3))]
+    assert finish(r)[0] == 63 and r.phase == "VERIFIED"
 
-    # Outstanding work is bounded, so a change of mind wastes less than one allowance (A12).
-    def restless(allowance, supersede):
-        r = Receiver(512, 256, None, cache=1, limit=allowance)
-        r.receive(("MANIFEST",))
-        sent, page, turns = 0, 0, 0
-        while r.phase == "RECEIVING" and turns < 5000:
-            turns += 1
-            r.select([i for i in r.span("crc", page) if i not in r.valid])
-            r.receive(("PAGE", "crc", page, True))
-            batch = [i for m in r.retry(random.Random(turns), window=10**9) if m[1] == "chunk" for i in sorted(m[2])]
-            page = 1 - page
-            r.select([i for i in r.span("crc", page) if i not in r.valid] or None, supersede)
-            for i in batch:
-                r.receive(("DATA", i, i))
-                r.receive(("PAGE", "crc", page, True))  # takes the slot as soon as the rules allow
-                sent += 1
-        return sent, len(r.valid)
-    kept, dropped = {a: restless(a, False) for a in (1, 16, 512)}, restless(16, True)
-    assert all(done == 512 for _, done in kept.values())
-    assert kept[1][0] == 512 and kept[16][0] <= 16 * 512
-    assert dropped[1] == 0, "giving every answer up can prevent progress for as long as the application does it"
-    r = Receiver(512, 256, None, cache=1, limit=16)
-    r.receive(("MANIFEST",))
-    assert finish(r)[0] == 512, "a selection that settles completes without waste"
-    return (f"earlier rule sent 0 chunks in 2,000 deliveries; {cases} seeks finish within {worst} rounds and at most {extra} "
-            f"unselected chunks; restless application sent {kept[1][0]}, {kept[16][0]} and {kept[512][0]} for 512 with 1, 16 and 512 outstanding")
+    # Recovery goes through the SHA-256 pages in order, also when no chunk is missing and pages are lost.
+    r = loaded(Receiver(6, None, 2), "REPAIR", set(range(6)))
+    r.rlist, asked = 0, []
+    while r.phase == "REPAIR":
+        for m in r.retry():
+            assert m == ("REQUEST", "sha", {r.page})
+            asked.append(r.page)
+            assert r.retry() == [m], "asked again until it arrives"
+            r.receive(("PAGE", "sha", (r.page + 1) % 3, True))   # another page is not taken
+            assert not r.have
+            r.receive(("PAGE", "sha", r.page, True))
+        while r.phase == "REPAIR" and r.work():
+            pass
+    assert asked == [0, 1, 2] and r.phase == "VERIFY_REPAIR" and not r.writes
+    r.restart()
+    r.work()
+    assert (r.phase, r.page, r.have) == ("REPAIR", 0, False), "a restart checks the pages again from the start"
+    return f"{flips:,} flipped bits all noticed; 246 of 246 answers kept while jumping (first rule: 0 of 100)"
 
 
-# --- R3: known keys are classified before admission limits -------------------------------------------------------
-def r3():
+# --- Known keys are classified before admission limits ----------------------------------------------------------------
+def known_keys():
     def manifest(budget):  # an empty object, C = 1, one transfer ID; the envelope CRC is not needed here
         header = b"TACR" + b"\1\1\0\0" + bytes(range(16)) + (80).to_bytes(4, "big")
         body = bytes(8) + (1).to_bytes(4, "big") + budget.to_bytes(4, "big") + hashlib.sha256(b"").digest()
@@ -587,31 +313,59 @@ def r3():
         return {"pending": ("same handle", "report a local conflict, keep the first"),
                 "active": ("no effect", "fail with MANIFEST_CONFLICT"),
                 "paused for resources": ("no effect", "fail with MANIFEST_CONFLICT, or drop"),
-                "restoring or paused for I/O": ("drop", "drop"),
-                "publishing": ("no effect", "no effect"),
+                "closed or paused for I/O": ("drop", "drop"),
+                "held": ("no effect", "no effect"),
                 "verified": ("send COMPLETE", "no effect"),
                 "failed or abandoned": ("drop", "drop"),
+                "unreadable, or disposed": ("drop", "drop"),
                 "sending": ("report a role collision", "report a role collision")}[role][not same]
 
+    roles = ("pending", "active", "paused for resources", "closed or paused for I/O", "held", "verified",
+             "failed or abandoned", "unreadable, or disposed", "sending")
     first, other = manifest(4096), manifest(8192)
     assert len(first) == len(other) == 112
     assert classify(other, 4096, "active", first, earlier=True) == "drop", "the earlier order hides the conflict"
     assert classify(other, 4096, "active", first) == "fail with MANIFEST_CONFLICT"
     assert classify(other, 4096, None, None) == "drop" and classify(other, 8192, None, None) == "new offer"
-    table = {}
-    for role in ("pending", "active", "paused for resources", "restoring or paused for I/O", "publishing", "verified",
-                 "failed or abandoned", "sending"):
-        table[role] = classify(first, 4096, role, first), classify(other, 4096, role, first)
-        assert table[role] == (classify(first, 8192, role, first), classify(other, 8192, role, first)), \
-            "the declared budget does not matter for a known key"
+    for role in roles:
+        assert [classify(f, 4096, role, first) for f in (first, other)] \
+            == [classify(f, 8192, role, first) for f in (first, other)], "the declared budget does not matter for a known key"
         assert classify(other, 111, role, first) == "drop", "the actual frame limit always applies"
-    assert table["active"][1] != table["verified"][1]
-    return f"earlier order dropped the conflicting 112-octet offer; {len(table)} roles classified the same at both limits"
+    assert classify(first, 4096, "held", first) != classify(first, 4096, "verified", first)
+    return f"the earlier order dropped a conflicting 112-octet offer; {len(roles)} roles classified the same at both limits"
 
 
-# --- H3: generation, binding, conflicts ---------------------------------------------------------------------
-def h3():
-    for first in (("REQUEST_RECOVERY",), ("REQUEST", "sha", (0,))):  # also a cold resume that sees only a page request
+# --- Accepting a recovery list ------------------------------------------------------------------------------------------
+def recovery_list():
+    cases = 0
+    for phase, ident, tag_ok, closed in itertools.product(
+            ("RECEIVING", "VERIFY_NORMAL", "WAIT_RECOVERY", "REPAIR", "VERIFY_REPAIR", "HELD", "VERIFIED", "CONFIRMED",
+             "FAILED", "ABANDONED"), (0, 1), (True, False), (False, True)):  # A = 0 is accepted first; B = 1 differs
+        r = loaded(Receiver(2, None, 1), phase, {0, 1})
+        r.closed = closed
+        if phase in ("REPAIR", "VERIFY_REPAIR"):
+            r.rlist, r.page = 0, 1
+        before = r.phase, r.saved, r.rlist, r.page
+        r.receive(("RECOVERY_MANIFEST", ident, tag_ok))
+        after = r.phase, r.saved, r.rlist, r.page
+        if phase == "WAIT_RECOVERY" and tag_ok and not closed:
+            assert after == ("REPAIR", {0, 1}, ident, 0)
+        elif phase in ("REPAIR", "VERIFY_REPAIR") and ident == 1 and tag_ok and not closed:
+            assert r.reason == "RECOVERY_CONFLICT"
+        else:
+            assert after == before, (phase, ident)
+        cases += 1
+    r = loaded(Receiver(2, None, 1), "WAIT_RECOVERY", {0, 1})
+    r.receive(("RECOVERY_MANIFEST", 0, True))      # A
+    r.restart(())
+    r.work()
+    assert (r.phase, r.rlist) == ("REPAIR", 0), "the accepted list survives a restart"
+    r.receive(("RECOVERY_MANIFEST", 1, False))     # B with a bad tag
+    assert r.phase == "REPAIR"
+    r.receive(("RECOVERY_MANIFEST", 1, True))      # B
+    assert (r.phase, r.reason) == ("FAILED", "RECOVERY_CONFLICT")
+
+    for first in (("REQUEST_RECOVERY",), ("REQUEST", "sha", (0,))):  # also a restarted sender that sees only a page request
         s = Sender(8, None, 2, gen_steps=3)
         for _ in range(50):
             s.receive(first)
@@ -622,7 +376,7 @@ def h3():
         assert s.passes == 1, "one pass per incarnation however often it is requested"
     s = Sender(8, None, 2, gen_steps=3)
     s.receive(("REQUEST_RECOVERY",))
-    assert s.pull() is None, "nothing is sent from an unfinished list"
+    assert s.pull() is None, "nothing is sent before the pass has succeeded"
     s.job = "paused"
     for _ in range(20):
         s.receive(("REQUEST_RECOVERY",))
@@ -639,261 +393,341 @@ def h3():
     for _ in range(5):
         s.work()
     assert s.pull() == ("ACK",) and s.pull() is None and s.job == "none", "completion discards the pass"
-
-    # A CRC recomputed from the bytes being sent always matches itself. Only the committed root exposes a change.
-    entries = [bytes([i]) * 8 for i in range(5)]
-    committed = root([leaf(1, e) for e in entries])
-    changed = entries[:2] + [b"\xff" * 8] + entries[3:]
-    assert root([leaf(1, e) for e in changed]) != committed
-
-    # Which phases take, ignore or fail on a recovery list. A=0 is accepted first; B=1 is a different list.
-    def at(phase, restoring=False):
-        r = Receiver(2, None, 1, cache=1)
-        r.phase, r.valid, r.restoring = phase, {0, 1}, restoring
-        r.bytes.cache, r.bytes.disk = [0, 1], [0, 1]
-        if phase in ("REPAIR", "VERIFY_REPAIR"):
-            r.rlist, r.recoveries, r.checked = 0, 1, {0}
-        return r
-    cases = 0
-    for phase in ("RECEIVING", "VERIFY_NORMAL", "WAIT_RECOVERY", "REPAIR", "VERIFY_REPAIR", "PUBLISHING", "VERIFIED",
-                  "CONFIRMED", "FAILED", "ABANDONED"):
-        for ident, tag_ok, restoring in itertools.product((0, 1), (True, False), (False, True)):
-            r = at(phase, restoring)
-            before = (r.phase, set(r.checked), set(r.valid), r.rlist)
-            r.receive(("RECOVERY_MANIFEST", ident, tag_ok))
-            after = (r.phase, r.checked, r.valid, r.rlist)
-            if restoring or not tag_ok:
-                assert after == before
-            elif phase == "WAIT_RECOVERY":
-                assert after == ("REPAIR", set(), {0, 1}, ident)
-            elif phase in ("REPAIR", "VERIFY_REPAIR") and ident == 1:
-                assert r.reason == "RECOVERY_CONFLICT"
-            else:
-                assert after == before, (phase, ident)
-            cases += 1
-    r = at("WAIT_RECOVERY")
-    r.receive(("RECOVERY_MANIFEST", 0, True))      # A
-    r.receive(("PAGE", "sha", 0, True))
-    r.work()
-    r.evidence = True
-    r.restart()
-    r.work()
-    r.receive(("RECOVERY_MANIFEST", 0, True))      # A again keeps progress
-    assert r.checked == {0} and r.phase == "REPAIR"
-    r.receive(("RECOVERY_MANIFEST", 1, False))     # B with a bad tag
-    assert r.phase == "REPAIR"
-    r.receive(("RECOVERY_MANIFEST", 1, True))      # B
-    assert (r.phase, r.reason) == ("FAILED", "RECOVERY_CONFLICT")
-
-    # SHA-256 alone decides in REPAIR, and a wrong whole digest ends the transfer without a second recovery.
-    r = Receiver(1, None, None)
-    r.phase, r.rlist, r.recoveries, r.checked = "REPAIR", 0, 1, {0}
-    r.receive(("DATA", 0, -1))
-    assert not r.valid, "late DATA with the right CRC and the wrong SHA-256 is rejected"
-    r.phase, r.valid, r.bytes.cache = "VERIFY_REPAIR", {0}, [-1]
-    r.work()
-    assert (r.phase, r.reason) == ("FAILED", "INTEGRITY_INCONSISTENCY")
-    # A3: one flipped bit in the stored recovery list. The committed root exposes it before anything is sent.
-    n, budget = 200, 1024
-    _, width, count = page_layout(2, n, budget)
-    listed = [bytes([i]) * 32 for i in range(n)]
-    hurt = list(listed)
-    hurt[57] = b"\0" + hurt[57][1:]
-
-    def leaves(entries):
-        return [leaf(2, b"".join(entries[p * width:(p + 1) * width])) for p in range(count)]
-    commitment, stored = root(leaves(listed)), leaves(hurt)
-    assert root(stored) != commitment, "the earlier rule: a tree rebuilt from the damaged list is a second root"
-    proofs = [proof(p, leaves(listed)) for p in range(count)]
-    bad = [p for p in range(count) if fold(p, count, stored[p], proofs[p]) != commitment]
-    assert bad == [57 // width], "exactly the damaged page is held back"
-    s, r = Sender(8, None, 2, gen_steps=1), at("REPAIR")
-    s.receive(("REQUEST_RECOVERY",))
-    s.receive(("REQUEST", "sha", range(4)))
-    s.work()
-    assert s.pull() == ("RECOVERY_MANIFEST", 0, True)
-    s.intact = False
-    for _ in range(20):
-        s.receive(("REQUEST_RECOVERY",))
-        s.receive(("REQUEST", "sha", range(4)))
-        assert s.pull() is None and s.job == "paused" and s.passes == 1
+    for when in ("before", "after"):
+        s = Sender(8, None, 2, gen_steps=1)
+        if when == "before":
+            s.source[3] = -4                       # the same CRC-32C, other bytes
+        s.receive(("REQUEST", "sha", (0, 1)))
         s.work()
-    s.resume()
-    s.work()
-    got = [s.pull() for _ in range(5)]
-    assert s.passes == 2 and sum(m[0] == "PAGE" for m in got) == 4 and ("RECOVERY_MANIFEST", 0, True) in got
-    for m in got:
-        r.receive(m)
-    assert r.reason is None, "the same list again, so no conflict"
-    return f"one pass per incarnation; {cases} recovery-list cases and the A, restart, A, bad B, B sequence"
+        if when == "after":
+            assert s.pull()[:3] == ("PAGE", "sha", 0)
+            s.source[3] = -4
+        assert s.pull() is None and s.phase == "SOURCE_CHANGED", "a changed source is never sent as a recovery page"
+    return f"{cases} cases, and the sequence A, restart, bad B, B; one pass per incarnation"
 
 
-# --- Third review: a recovery commitment and a cancellation survive a damaged header --------------------------------
-def older():
-    """What e50c85c allowed when the newest checkpoint was unreadable, run through the ordinary transitions."""
-    def wrong_value():  # one chunk with a CRC-preserving wrong value, as in the review
-        r = Receiver(1, None, None)
-        r.phase, r.valid, r.bytes.cache, r.bytes.disk = "WAIT_RECOVERY", {0}, [-1], [-1]
-        return r
-    r = wrong_value()
-    r.receive(("RECOVERY_MANIFEST", 0, True))
-    r.receive(("RECOVERY_MANIFEST", 1, True))
-    assert r.reason == "RECOVERY_CONFLICT", "with the commitment, list B is a conflict"
-    r = wrong_value()                             # the older checkpoint: no list, everything uncertain
-    r.phase, r.valid, r.uncertain = "RECEIVING", set(), {0}
-    while r.phase != "WAIT_RECOVERY":
-        r.work()
-    r.receive(("RECOVERY_MANIFEST", 1, True))
-    assert (r.phase, r.rlist) == ("REPAIR", 1), "the older checkpoint accepts list B after list A"
-    return "the older checkpoint accepts a second list; check_storage authority searches every order of the new rule"
+# --- Recovery pages calculated from the source ---------------------------------------------------------------------------
+class SourceChanged(Exception):
+    pass
 
 
-# --- H4, A13: reservations --------------------------------------------------------------------------------------
-def h4():
-    direct = plan(GiB, 65496, 65536, "receiver", staging_copies=0)
-    sequential = plan(GiB, 65496, 65536, "receiver", staging_copies=1)
-    assert direct["payload"] == GiB and sequential["payload"] == 2 * GiB
-    assert plan(GiB, 65496, 65536, "receiver", staging_copies=0, payload_in_memory=True)["memory"] > GiB
-    limits = {"payload": 3 * GiB // 2, "metadata": 2**28, "memory": 2**24}
+class Regenerator:
+    """Section 6.1: one checked pass keeps the tree above blocks of 2^h pages. A page is served only from a block that
+    was read again and matches. The block in hand answers repeated requests without another read."""
 
-    def shared():
-        b = Budget(limits)
-        b.inventory("main", {})
-        return b
-    assert GiB <= limits["payload"], "the first estimate (payload_bytes) would have admitted this"
-    assert not shared().reserve("a", sequential) and shared().reserve("a", direct)
-    for order in itertools.permutations(("a", "b")):  # two acceptances against the last reservation
-        b = shared()
-        assert [b.reserve(k, direct) for k in order] == [True, False]
-        b.release(order[0], reconciled=False)      # unclear commit, or staging not yet deleted
-        assert not b.reserve(order[1], direct), "an unreconciled reservation is still in use"
-        b.release(order[0], reconciled=True)
-        assert b.reserve(order[1], direct) and all(b.used(k) == direct[k] for k in limits)
+    def __init__(self, source, digest, width, h):
+        self.source, self.width, self.h, self.reads = source, width, h, 0
+        self.pages = -(-len(source) // width)
+        whole, kept = hashlib.sha256(), []
+        for k in range(-(-self.pages >> h)):
+            kept.append(root(self.block(k, whole)[0]))
+        if whole.digest() != digest:
+            raise SourceChanged("whole object")
+        self.kept, self.root, self.hand = kept, root(kept), (None, None, None)
 
-    # The representation is what costs: a dense window is one small frame, scattered indices are not.
-    assert 8 * (2**20 - 41) == 8388280
-    sender = plan(100 * GiB, 984, 1024, "sender")
-    n, crc_pages, sha_pages = 109120105, 1417145, 21824021
-    assert sender["pending_bits"] == n + crc_pages + sha_pages
-    assert plan(2**20, 1, 65536, "sender")["recovery_list"] == 32 * 2**20, "1 MiB of one-octet chunks"
-    base = plan(GiB, 65496, 65536, "sender")
-    assert base["memory"] >= 3 * 65536, "input, output, and the page that DATA is checked against"
-    assert plan(GiB, 65496, 65536, "sender", native=5000)["memory"] == base["memory"] + 5000
-    return "2x staging refused at 1.5 GiB, last reservation given once, held until reconciled"
+    def block(self, k, whole=None):
+        leaves, lists = [], []
+        for p in range(k << self.h, min(self.pages, (k + 1) << self.h)):
+            entries = b""
+            for i in range(p * self.width, min(len(self.source), (p + 1) * self.width)):
+                octets = self.source[i]     # read once, then used for both digests
+                self.reads += 1
+                if whole:
+                    whole.update(octets)
+                entries += hashlib.sha256(octets).digest()
+            leaves.append(leaf(2, entries))
+            lists.append(entries)
+        return leaves, lists
+
+    def serve(self, p):
+        k = p >> self.h
+        if self.hand[0] != k:
+            leaves, lists = self.block(k)
+            if root(leaves) != self.kept[k]:
+                raise SourceChanged(f"page {p}")
+            self.hand = k, leaves, lists
+        _, leaves, lists = self.hand
+        at = p - (k << self.h)
+        return lists[at], proof(at, leaves) + proof(k, self.kept)
 
 
-# --- The K prerequisite ---------------------------------------------------------------------------------------
-def kreq():
-    """Is "repair DATA only after its page is in K" needed for safety? Every reachable state of a tiny repair."""
-    class Without(Receiver):
-        def ready(self, kind, i):
-            return True
+def source():
+    good, bad = collision_pair()
+    shapes = 0
+    for n, width in itertools.product((1, 2, 7, 31, 32, 33, 57), (1, 2, 5)):
+        chunks = [bytes([i]) * 3 for i in range(n)]
+        digest = hashlib.sha256(b"".join(chunks)).digest()
+        leaves = [leaf(2, b"".join(hashlib.sha256(c).digest() for c in chunks[a:a + width])) for a in range(0, n, width)]
+        for h in range(7):
+            g = Regenerator(list(chunks), digest, width, h)
+            assert g.root == root(leaves), "the same root however much of the tree is kept"
+            for p in range(g.pages):
+                entries, path = g.serve(p)
+                assert path == proof(p, leaves) and fold(p, g.pages, leaf(2, entries), path) == g.root
+                g.serve(p)                   # a repeated request is answered from the block in hand
+            assert g.reads == 2 * n, "in order, all pages together cost one more read of the source"
+            shapes += 1
 
-    def explore(cls):
-        r = cls(3, None, 2, cache=1, quiet=True)
-        r.phase, r.rlist, r.recoveries, r.valid = "REPAIR", 0, 1, {0, 1}
-        r.bytes.cache, r.bytes.disk = [0, -2, None], [0, -2, None]  # chunk 1 passes CRC-32C only
+    # A changed source never gives a second list, whenever it changes, even with the same length and CRC-32C.
+    caught = 0
+    for h, at, when in itertools.product((0, 1, 2, 5), range(6), ("before", "after", "restart")):
+        chunks = [good if i == at else bytes([i]) * 9 for i in range(6)]
+        digest, live = hashlib.sha256(b"".join(chunks)).digest(), list(chunks)
+        try:
+            if when == "before":
+                live[at] = bad
+            g = Regenerator(live, digest, 2, h)
+            first = g.root
+            if when == "after":
+                live[at] = bad
+                for p in range(g.pages):
+                    entries, path = g.serve(p)
+                    assert fold(p, g.pages, leaf(2, entries), path) == first
+            if when == "restart":
+                assert Regenerator(live, digest, 2, h).root == first, "an unchanged source gives the same list"
+                live[at] = bad
+                Regenerator(live, digest, 2, h)
+        except SourceChanged:
+            caught += 1
+        else:
+            raise AssertionError((h, at, when))
+    # A list recalculated without comparing it would be a second list for the same transfer.
+    changed = [leaf(2, hashlib.sha256(c).digest()) for c in (bad, b"other")]
+    assert root(changed) != root([leaf(2, hashlib.sha256(c).digest()) for c in (good, b"other")])
+    return f"{shapes} shapes give the proofs of the full tree; {caught} of {caught} source changes stopped before anything was sent"
 
-        def key(r):
-            return (r.phase, frozenset(r.valid), frozenset(r.uncertain), frozenset(r.checked), tuple(r.bytes.disk),
-                    tuple(r.bytes.cache), frozenset(r.held.items()), r.restoring, r.exposed)
-        moves = [lambda r, p=p: r.receive(("PAGE", "sha", p, True)) for p in (0, 1)]
-        moves += [lambda r, i=i, v=v: r.receive(("DATA", i, v)) for i in range(3) for v in (i, -i - 1)]
-        moves += [lambda r: r.work(), lambda r: r.restart()]
-        seen, todo, edges = {key(r): r}, [r], {}
+
+# --- COMPLETE and the application's confirmation --------------------------------------------------------------------------
+def confirmation():
+    """Every order of the application's rename, flush, record and confirm with stops, lost messages and giving up.
+    engine: HELD, VERIFIED, CONFIRMED, ABANDONED or LOST. place, durable: where the file is seen, and after a power loss."""
+    def explore(kept=True, waits=True, memory=False):
+        """kept: the engine's records are durable. memory: the received object disappears with the process."""
+        first = ("HELD" if waits else "VERIFIED", "private", "private", False, "OFFERED", False, False)
+        todo, known, back = [first], {first}, {}
         while todo:
-            r = todo.pop()
-            r.check()
-            for move in moves:
-                nxt = copy.deepcopy(r)
-                move(nxt)
-                edges.setdefault(key(nxt), set()).add(key(r))
-                if key(nxt) not in seen:
-                    seen[key(nxt)] = nxt
-                    todo.append(nxt)
-        ends = {k for k in seen if k[0] == "VERIFIED"}
+            s = todo.pop()
+            engine, place, durable, recorded, sender, complete, ack = s
+            if sender == "DONE":  # its source may be gone
+                assert recorded and durable == "final", "the sender finished before the object was held durably"
+            out = []
+
+            def go(**change):
+                new = dict(engine=engine, place=place, durable=durable, recorded=recorded, sender=sender,
+                           complete=complete, ack=ack)
+                new.update(change)
+                out.append(tuple(new.values()))
+            # The application. After a restart it looks at its own files and records and simply goes on.
+            if place == "private":
+                go(place="final")             # rename, or copy
+            elif durable != "final" and place == "final":
+                go(durable="final")           # flush
+            elif durable == "final" and not recorded:
+                go(recorded=True)
+            if recorded and engine == "HELD":
+                go(engine="VERIFIED")         # confirm; repeating it changes nothing
+            if engine == "HELD":
+                go(engine="ABANDONED")
+            # The engine and the network.
+            if engine == "VERIFIED":
+                go(complete=True)
+            if complete:
+                go(complete=False)
+                go(complete=False, sender="DONE", ack=True)
+            if ack:
+                go(ack=False)
+                if engine == "VERIFIED":
+                    go(ack=False, engine="CONFIRMED")
+            # Stops.
+            after = engine if kept else "LOST"
+            gone = "none" if memory else None
+            go(engine=after, place=gone if memory and place == "private" else place,
+               durable=gone if memory and durable == "private" else durable)
+            go(engine=after, place=gone if memory and durable == "private" else durable,
+               durable=gone if memory and durable == "private" else durable)
+            for t in out:
+                back.setdefault(t, set()).add(s)
+                if t not in known:
+                    known.add(t)
+                    todo.append(t)
+        ends = {s for s in known if s[0] in ("CONFIRMED", "ABANDONED")}
         good, todo = set(ends), list(ends)
         while todo:
-            for k in edges.get(todo.pop(), ()):
-                if k not in good:
-                    good.add(k)
-                    todo.append(k)
-        assert good == set(seen), f"a state that cannot finish: {next(k for k in seen if k not in good)}"
-        return set(seen), {k[4] for k in ends}
-    (with_k, ends), (without, other) = explore(Receiver), explore(Without)
-    assert ends == other == {(0, 1, 2)} and with_k <= without
-
-    # The final bytes cannot show the order. Correct repair DATA before the local scan: nothing is written, V stays.
-    r = Receiver(3, None, 2, cache=1)
-    r.phase, r.rlist, r.recoveries, r.valid = "REPAIR", 0, 1, {0}
-    r.bytes.cache, r.bytes.disk = [0, None, None], [0, None, None]
-    r.receive(("PAGE", "sha", 0, True))
-    r.receive(("DATA", 1, 1))
-    assert not r.writes and r.valid == {0} and not [m for m in r.retry() if m[1] == "chunk"]
-    assert r.work() and r.checked == {0}
-    r.receive(("DATA", 1, 1))
-    assert r.writes == 1 and r.valid == {0, 1}
-    return f"{len(with_k)} states with it, {len(without)} without; both safe, both always able to finish"
-
-
-# --- M4: progress records -----------------------------------------------------------------------------------
-def m4():
-    def replay(header, journal):
-        gen, phase, valid, checked = header
-        valid, checked, expect = set(valid), set(checked), 0
-        for r_gen, seq, op, item, intact in journal:
-            if not intact or r_gen != gen or seq != expect:
-                break
-            (valid if op == "V" else checked).add(item)
-            expect += 1
-        return phase, valid, checked
-
-    # Why clears are not journal records: losing the last one would bring a damaged chunk back.
-    _, valid, _ = replay((1, "REPAIR", {0, 1}, set()), [(1, 0, "V", 2, True), (1, 1, "clear 0", 0, False)])
-    assert 0 in valid
-    traces = 0
-    ops = ("V0", "V1", "V2", "K0", "clear0", "clear1", "fold")
-    for script in itertools.product(ops, repeat=5):
-        header, journal, valid, checked, seq = (1, "REPAIR", frozenset(), frozenset()), [], set(), set(), 0
-        for op in script:
-            states = [(header, list(journal))]               # stop before anything reaches storage
-            may = (set(valid), set(checked))
-            if op[0] in "VK":                                # monotone additions only
-                if op[0] == "K" or int(op[1]) not in valid:
-                    target = valid if op[0] == "V" else checked
-                    states.append((header, journal + [(header[0], seq, op[0], int(op[1]), False)]))  # torn
-                    target.add(int(op[1]))
-                    may[0].update(valid), may[1].update(checked)
-                    journal.append((header[0], seq, op[0], int(op[1]), True))
-                    seq += 1
-            else:                                            # a clear or a fold writes a new checkpoint
-                if op != "fold":
-                    may = None                               # either side of the clear is a correct answer
-                    before = (set(valid), set(checked))
-                    valid.discard(int(op[-1]))
-                    checked.discard(0)
-                header = (header[0] + 1, "REPAIR", frozenset(valid), frozenset(checked))
-                states.append((header, list(journal)))       # header switched, old journal still present
-                journal, seq = [], 0
-            for h, j in states:
-                _, v, k = replay(h, j)
-                if may is None:
-                    assert (v, k) in (before, (valid, checked)), "a clear is seen whole or not at all"
-                else:
-                    assert v <= may[0] and k <= may[1]
-            for cut in range(len(journal)):                  # damage to an acknowledged record only loses work
-                bad = [(*r[:4], r[4] and i != cut) for i, r in enumerate(journal)]
-                _, v, k = replay(header, bad)
-                assert v <= valid and k <= checked
-            _, v, k = replay(header, journal)
-            assert (v, k) == (valid, checked)
-            traces += 1
-    return f"journalled clears can resurrect a chunk; {traces:,} commit points with additions only cannot"
+            for s in back.get(todo.pop(), ()):
+                if s not in good:
+                    good.add(s)
+                    todo.append(s)
+        return known, known - good
+    held, stuck = explore()
+    assert not stuck, "every state can end"
+    memory, stuck = explore(memory=True)
+    assert not stuck
+    volatile, stuck = explore(kept=False)
+    assert stuck and all(s[0] == "LOST" for s in stuck), "an engine without durable records cannot repeat a lost COMPLETE"
+    try:
+        explore(waits=False)
+        raise SystemExit("COMPLETE without waiting was expected to be too early for an application that moves the file")
+    except AssertionError:
+        pass
+    # In the lifecycle model: nothing is sent while the object is held, confirming twice is harmless, and late is late.
+    r = loaded(Receiver(2, None, None, hold=True), "VERIFY_NORMAL", {0, 1})
+    r.work()
+    assert r.phase == "HELD" and r.retry() == []
+    r.restart(())
+    r.work()
+    r.receive(("MANIFEST",))
+    assert r.phase == "HELD" and r.retry() == [], "still held after a restart and a repeated offer"
+    assert r.confirm() and r.confirm() and r.retry() == [("COMPLETE",)]
+    r = loaded(Receiver(1, None, None, hold=True), "ABANDONED", {0})
+    assert not r.confirm() and r.phase == "ABANDONED"
+    return f"{len(held)} states with durable records, {len(memory)} with a memory store, {len(volatile)} with volatile records: no early COMPLETE"
 
 
-TESTS = {"b1": b1, "r1": r1, "h1": h1, "h2": h2, "r4": r4, "r3": r3, "h3": h3, "older": older, "h4": h4, "m4": m4,
-         "kreq": kreq}
+# --- The lifecycle record decides, and nothing older ever does ------------------------------------------------------------
+def decisions():
+    """Every order of commits, unclear commits, stops, power losses and damage for a receiver's decisions.
+    disk, seen: the record after a power loss, and as readers see it. sure: the engine knows that its state is durable.
+    acted: the last decision that had an effect outside, such as a request under list A or a COMPLETE."""
+    after = {"WAIT_RECOVERY": ("REPAIR A", "ABANDONED"), "REPAIR A": ("VERIFIED", "ABANDONED"), "VERIFIED": (),
+             "ABANDONED": (), "unreadable": ("disposed",), "disposed": ()}
+
+    def follows(new, old):
+        return new == old or any(follows(new, x) for x in after[old]) or new in ("unreadable", "disposed")
+
+    def explore(confirm_first=True, older=False):
+        first = ("WAIT_RECOVERY", "WAIT_RECOVERY", None, False, "WAIT_RECOVERY")
+        todo, known = [first], {first}
+        while todo:
+            disk, seen, engine, sure, acted = todo.pop()
+            assert follows(engine or acted, acted), f"{engine} after acting on {acted}"
+            out = [(disk, seen, None, False, acted), (disk, disk, None, False, acted), ("unreadable",) * 2 + (None, False, acted)]
+            if engine is None:                                      # load
+                out.append((disk, seen, seen, not confirm_first, acted))
+                if older and seen == "unreadable":
+                    out.append((disk, seen, "WAIT_RECOVERY", False, acted))
+            else:
+                # The state that was read is committed again, or a new decision is committed.
+                for new in (engine, *(after[engine] if sure or engine == "unreadable" else ())):
+                    if engine == new == "unreadable":
+                        continue                                    # closed: nothing is written, sent or accepted
+                    out.append((new, new, new, True, acted))
+                    out += [(a, b, None, False, acted) for a in (disk, new) for b in (seen, new)]  # unclear: close, read again
+                if sure and engine != "unreadable":
+                    out.append((disk, seen, engine, sure, engine))
+            for t in out:
+                if t not in known:
+                    known.add(t)
+                    todo.append(t)
+        return len(known)
+    count = explore()
+    for broken in ({"confirm_first": False}, {"older": True}):
+        try:
+            explore(**broken)
+        except AssertionError:
+            continue
+        raise SystemExit(f"not noticed: {broken}")
+    return f"{count} states: no decision that had an effect is ever undone; acting on a record before it is known to be durable can undo one"
+
+
+# --- One engine counts everything it owns before it takes more -------------------------------------------------------------
+class Closed(Exception):
+    pass
+
+
+class Ledger:
+    """store: key -> record. A record has the metadata it occupies, its payload reservation, and a readable state or None."""
+
+    def __init__(self, limits, store):
+        self.limits, self.store, self.held, self.ready = limits, store, None, False
+
+    def open(self, stop_after=None):
+        """Reads every record. Interrupted or failed, it starts again from nothing."""
+        held = {}
+        if self.store.get("unlistable"):
+            raise Closed("the keys cannot be listed, so nothing is known about what must not be accepted again")
+        for count, (key, record) in enumerate(sorted(self.store["records"].items())):
+            if count == stop_after:
+                raise Closed("interrupted")
+            active = record["state"] in ("active", None)
+            held[key] = {"metadata": record["metadata"], "payload": record["payload"] if active else 0}
+        self.held, self.ready = held, True
+
+    def used(self, k):
+        return sum(h[k] for h in self.held.values())
+
+    def offer(self, key, payload, metadata):
+        if not self.ready:
+            raise Closed("open() has not finished")
+        if key in self.store["records"]:
+            return "known"
+        if self.used("payload") + payload > self.limits["payload"] or self.used("metadata") + metadata > self.limits["metadata"]:
+            return "refused"
+        self.store["records"][key] = {"state": "active", "payload": payload, "metadata": metadata}
+        self.held[key] = {"payload": payload, "metadata": metadata}
+        return "accepted"
+
+    def dispose(self, key):
+        """The application's decision about an unreadable record. The key stays known, so it is not accepted again."""
+        assert self.store["records"][key]["state"] is None
+        self.store["records"][key] = {"state": "terminal", "payload": 0, "metadata": 1}
+        self.held[key] = {"payload": 0, "metadata": 1}
+
+    def purge(self, key):
+        """Draft 2's rule: only a terminal record, only when the application asks. It ends recognition."""
+        if self.store["records"][key]["state"] != "terminal":
+            return False
+        del self.store["records"][key], self.held[key]
+        return True
+
+
+def budgets():
+    limits = {"payload": 100, "metadata": 20}
+
+    def store():
+        return {"records": {"a": {"state": "active", "payload": 60, "metadata": 5},
+                            "b": {"state": "active", "payload": 50, "metadata": 5},
+                            "broken": {"state": None, "payload": 20, "metadata": 4},
+                            "done": {"state": "terminal", "payload": 70, "metadata": 1}}}
+    for stop in range(4):
+        e = Ledger(limits, store())
+        try:
+            e.open(stop_after=stop)
+            raise AssertionError
+        except Closed:
+            pass
+        try:
+            e.offer("new", 1, 1)
+            raise AssertionError("accepted before everything was counted")
+        except Closed:
+            e.open()
+    assert e.used("payload") == 130 > limits["payload"] and e.used("metadata") == 15, "charged although it is over the limit"
+    assert e.offer("new", 1, 1) == "refused"
+    assert e.offer("broken", 1, 1) == "known" and not e.purge("broken"), "an unreadable transfer is never taken for a new one"
+    e.dispose("broken")
+    assert e.used("payload") == 110 and e.offer("broken", 1, 1) == "known"
+    e = Ledger(limits, e.store)
+    e.open()
+    assert e.offer("broken", 1, 1) == "known", "also after the next start"
+    assert not e.purge("a") and e.purge("broken") and e.offer("broken", 1, 1) == "refused", "Draft 2's purge, and still no room"
+    try:
+        Ledger(limits, {"unlistable": True, "records": {}}).open()
+        raise AssertionError
+    except Closed:
+        pass
+    for order in itertools.permutations("xy"):  # two acceptances against the last of a budget
+        e = Ledger(limits, {"records": {}})
+        e.open()
+        assert [e.offer(k, 60, 1) for k in order] == ["accepted", "refused"]
+    # The real figures: nothing is reserved for a recovery list, and very small messages stay possible.
+    s = plan(100 * GiB, 984, 1024, "sender")
+    assert s["recovery"] < 2 * 2**20 and s["metadata"] < 6 * 10**8
+    assert plan(2**20, 1, 65536, "sender")["recovery"] < 2**20, "1 MiB of one-octet chunks had a list of 32 MiB"
+    return "open() counts everything first; unreadable transfers stay charged and known until the application decides"
+
+
+TESTS = {"collision": collision, "starvation": starvation, "pages": pages, "known_keys": known_keys,
+         "recovery_list": recovery_list, "source": source, "confirmation": confirmation, "decisions": decisions, "budgets": budgets}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or TESTS:
-        print(f"check_rules {name}: ok, {TESTS[name]()}")
+        print(f"check_rules {name}: ok, {TESTS[name]()}", flush=True)

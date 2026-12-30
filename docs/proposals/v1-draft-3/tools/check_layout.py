@@ -3,9 +3,11 @@
 
 This is a design calculator, not a TACR implementation: it has no engine, storage or frame codec.
 Usage: check_layout.py          run the checks
-       check_layout.py --tables print the Markdown tables used in DESIGN.md
+       check_layout.py --tables print the Markdown tables of message sizes used in DESIGN.md
+       check_layout.py --needs  print the table of memory and storage used in STORAGE_AND_RESOURCES.md
 """
 import hashlib
+import itertools
 import random
 import sys
 
@@ -143,26 +145,44 @@ def tree_bytes(kind, n, budget):
     return 0 if inline(kind, n, budget) else 32 * (2 * page_layout(kind, n, budget)[2] - 1)
 
 
-def plan(length, chunk, budget, role, staging_copies=0, payload_in_memory=False, slots=1, segment=4096, native=0):
+def page_store(n, budget):
+    """Octets the receiver keeps for CRC-32C pages until the download ends: a page index, the leaf digest and the
+    entries of each page. An inline list is part of the stored MANIFEST."""
+    return 0 if inline(CRC, n, budget) else 4 * n + 40 * page_layout(CRC, n, budget)[2]
+
+
+def recovery_memory(n, budget):
+    """(h, octets): what a sender needs to serve recovery pages without storing the list. It keeps the tree above
+    blocks of 2^h pages, and the digests and entries of one block. The h that needs least is used."""
+    if inline(SHA, n, budget):
+        return 0, 32 * n
+    _, entries, pages = page_layout(SHA, n, budget)
+    return min(((h, 64 * ceil_div(pages, 1 << h) + min(pages, 1 << h) * (64 + 32 * entries))
+                for h in range(pages.bit_length() + 1)), key=lambda x: x[1])
+
+
+def plan(length, chunk, budget, role, payload_in_memory=False, interval=1, native=0):
     """Conservative reservation for one transfer (STORAGE_AND_RESOURCES.md section 3). None: no valid layout.
-    native: what the library measured for its own objects and adapter buffers; the format cannot tell."""
+    native: what the library measured for its own objects and adapter buffers; the format cannot tell.
+    recovery: memory a sender needs only if recovery happens. Nothing is reserved on disk for it."""
     if not feasible(length, chunk, budget):
         return None
     n = chunk_count(length, chunk)
     count = {k: 0 if inline(k, n, budget) else page_layout(k, n, budget)[2] for k in (CRC, SHA)}
     offer = 112 + 4 * n if inline(CRC, n, budget) else 144
-    recovery = 64 + 32 * n if inline(SHA, n, budget) else 96
     if role == "sender":
         bits = n + count[CRC] + count[SHA]
-        lists = 4 * n + tree_bytes(CRC, n, budget)
-        return {"payload": 0, "pending_bits": bits, "recovery_list": 32 * n,
+        return {"payload": 0, "pending_bits": bits, "recovery": budget + recovery_memory(n, budget)[1],
                 "memory": 3 * budget + ceil_div(bits, 8) + native,  # input, output, the page DATA is checked against
-                "metadata": offer + lists + 32 * n + tree_bytes(SHA, n, budget)}
-    segments = 2 * ceil_div(ceil_div(n, 8), segment) + ceil_div(ceil_div(max(1, count[SHA]), 8), segment)  # V, U, K
-    payload = length * (1 + staging_copies)
-    memory = (3 + slots) * budget + 6 * segment + native  # input, output and recovery frames, held pages, segments
-    return {"payload": payload, "memory": memory + (payload if payload_in_memory else 0),
-            "metadata": offer + recovery + 2 * segments * segment + max(65536, segment)}
+                "metadata": offer + 4 * n + tree_bytes(CRC, n, budget)}
+    recovery = 64 + 32 * n if inline(SHA, n, budget) else 96
+    bitmap = ceil_div(n, 8)
+    unsaved = min(n, ceil_div(interval, chunk))
+    # Memory: input, output, one page or recovery frame, one bit per chunk, and the indexes of the unsaved chunks.
+    memory = 3 * budget + bitmap + 8 * unsaved + native
+    # Metadata: MANIFEST, RECOVERY_MANIFEST, pages, the saved bitmap with additions up to its own size, and its successor.
+    return {"payload": length, "memory": memory + (length if payload_in_memory else 0),
+            "metadata": offer + recovery + 3 * max(4096, bitmap) + page_store(n, budget)}
 
 
 def checks():
@@ -234,6 +254,15 @@ def checks():
     assert 32 * L_MAX > 2**64 and L_MAX + 40 * L_MAX > 2**64  # estimates need a checked "too large" answer
     assert feasible(100 * 2**30, 984, 1024) and feasible(0, 1, 112) and not feasible(L_MAX, 1, 143)
     assert feasible(L_MAX, 2008, 2048) and feasible(L_MAX, 65496, 65536)
+    # Pages are kept until the download ends. Keeping the proofs as well would store what was sent.
+    n = chunk_count(100 * 2**30, 984)
+    assert page_store(n, 1024) == 4 * 109120105 + 40 * 1417145 < exact[1024][0] / 2
+    # No geometry needs much memory for recovery: the sender chooses how much of the tree it keeps.
+    for size, b in itertools.product((2**20, 2**30, 100 * 2**30, 10 * 2**40), BUDGETS[2:]):
+        n = chunk_count(size, b - 40)
+        if feasible(size, b - 40, b):
+            h, octets = recovery_memory(n, b)
+            assert octets < 3 * b + 8 * 2**20, (size, b, octets)
     print(f"check_layout: ok ({trials} paged layouts, proofs for 1..69 pages plus power-of-two edges)")
 
 
@@ -275,5 +304,18 @@ def tables():
                   f"{ceil_div(n, 8*(b-41)):,} / {rolling_requests(n, b):,} | {human(ceil_div(n, 8))} |")
 
 
+def needs():
+    print("| Object, B | Receiver memory | Receiver metadata | of which pages | Sender memory | Sender metadata | "
+          "Sender memory in recovery | Source read again for one page |\n|---|---:|---:|---:|---:|---:|---:|---:|")
+    for name, size in (("1 GiB", 2**30), ("100 GiB", 100 * 2**30)):
+        for b in BUDGETS[2:]:
+            c, n = b - 40, chunk_count(size, b - 40)
+            r, s = plan(size, c, b, "receiver"), plan(size, c, b, "sender")
+            h, _ = recovery_memory(n, b)
+            again = "none, inline" if inline(SHA, n, b) else human(min(size, (page_layout(SHA, n, b)[1] << h) * c))
+            print(f"| {name}, {b:,} | {human(r['memory'])} | {human(r['metadata'])} | {human(page_store(n, b))} | "
+                  f"{human(s['memory'])} | {human(s['metadata'])} | {human(s['recovery'])} | {again} |")
+
+
 if __name__ == "__main__":
-    tables() if "--tables" in sys.argv else checks()
+    needs() if "--needs" in sys.argv else tables() if "--tables" in sys.argv else checks()
