@@ -5,6 +5,7 @@ Not a TACR implementation: chunks and list entries are integers, messages are tu
 hashing or real storage. It runs the proposed state rules under loss, duplication, reordering, corruption, process
 death, power loss, failed flushes that drop writes but leave them visible, writes that damage other chunks,
 interrupted restores, damaged sender recovery lists and applications that change their selection.
+A sealed object (PUBLISHING and later) is never written: every write asserts it.
 check_rules.py reuses these classes for directed traces.
 
 Model values: chunk i's correct bytes are the integer i. The value -i-1 is wrong bytes with the same CRC-32C
@@ -16,6 +17,7 @@ import sys
 
 CLASSES = ("manifest", "recovery", "crc", "sha", "data")
 ACTIVE = ("RECEIVING", "VERIFY_NORMAL", "WAIT_RECOVERY", "REPAIR", "VERIFY_REPAIR", "PUBLISHING")
+WRITING = ("RECEIVING", "REPAIR")  # the only phases in which payload is written
 
 
 class Crash(Exception):
@@ -135,22 +137,30 @@ class Bytes:
 
 class Receiver:
     """evidence: the adapter durably reports which chunks a failed or interrupted write may have changed.
-    durable_reads: the adapter can read what is really on stable storage. limit: most chunks outstanding."""
+    quiet: a stop while no payload write or flush is outstanding damages nothing. durable_reads: the adapter can read what is really on stable storage.
+    chunk, tail: octets in a full and in the last chunk. limit: most octets requested and still owed."""
 
-    def __init__(self, n, e_crc, e_sha, cache=1, durable_pages=False, evidence=False, durable_reads=False, limit=None):
+    def __init__(self, n, e_crc, e_sha, cache=1, durable_pages=False, evidence=False, durable_reads=False, limit=None,
+                 quiet=False, chunk=1, tail=None):
         self.n, self.width, self.slots = n, {"crc": e_crc, "sha": e_sha}, cache
         self.durable_pages, self.evidence, self.durable_reads = durable_pages, evidence, durable_reads
-        self.limit = limit or max(1, n)
+        self.quiet, self.chunk, self.tail = quiet, chunk, chunk if tail is None else tail
+        self.limit = max(1, n) * chunk if limit is None else limit
+        if n and self.limit < max(map(self.size, (0, n - 1))):
+            raise ValueError("the outstanding limit is smaller than one chunk")
         # Durable record: phase, V, U, K and the accepted recovery list. Changed only by commit().
         self.phase, self.valid, self.uncertain, self.checked, self.rlist = None, set(), set(), set(), None
         self.bytes = Bytes(n)
         self.damage = set()      # durable damage evidence, kept until a restore commits
         self.exposed = False     # the object is visible under its final name, or was offered to the application
+        self.handed = False      # the application confirmed its own durable copy
         # Volatile
         self.held = {}           # (kind, page) -> True once it has been productive in this tenure
         self.asked = {}          # (kind, page) -> chunks requested from it and not yet received
         self.selected = None     # the application's selection; None means every chunk
         self.restoring = False
+        self.waiting = False     # restoring cannot go on without the application
+        self.writes = 0
         self.reason, self.recoveries, self.restores = None, 0, 0
         self.fault = lambda point: False   # test hook: True means the process dies at this point
         self.flush_fault = lambda: None    # test hook: a set means the flush fails and only those chunks are kept
@@ -167,6 +177,9 @@ class Receiver:
         if self.phase in ("FAILED", "ABANDONED"):
             self.held.clear()
         self.at("after-commit")
+
+    def size(self, i):
+        return self.tail if i == self.n - 1 else self.chunk
 
     def kind(self):
         """The governing list: SHA-256 from the moment a recovery list is accepted, whatever the phase."""
@@ -219,9 +232,10 @@ class Receiver:
         return b.disk[i] if self.durable_reads and i not in b.dirty else b.cache[i]
 
     def write(self, i, value):
-        assert self.restoring or i not in self.valid, "a validated chunk was overwritten"
-        assert self.restoring or not self.exposed, "wrote into an object that is already visible"
+        assert i not in self.valid, "a validated chunk was overwritten"
+        assert self.phase in WRITING and not self.restoring, "wrote into a sealed object or during a restore"
         self.at("before-write")
+        self.writes += 1
         self.bytes.write(i, value)
         self.at("write")
 
@@ -261,26 +275,39 @@ class Receiver:
         self.stop(damaged)
 
     def restore(self):
+        """Writes no payload. A sealed object is only ever read (section 6.4)."""
         if not self.flush():
             return  # stable storage not reached: stay closed and try again
-        doubt = self.valid & self.damage if self.evidence else set(self.valid)
+        if self.evidence:
+            doubt = self.valid & self.damage
+        elif self.quiet and self.phase not in WRITING:
+            doubt = set()  # no payload write was outstanding
+        else:
+            doubt = set(self.valid)
         self.at("restore")
         phase = self.phase
-        if doubt and phase in ("VERIFY_NORMAL", "VERIFY_REPAIR", "PUBLISHING"):
-            if self.whole(values := [self.read(i) for i in range(self.n)]):  # only the whole SHA-256 proves everything
-                if not self.durable_reads:  # the bytes read may exist only in a cache: write them again
-                    for i, value in enumerate(values):
-                        self.write(i, value)
-                    if not self.flush():
-                        return
-                doubt = set()
-            elif self.exposed:
+        if phase == "PUBLISHING" and doubt:
+            if not self.durable_reads:
+                self.waiting = True  # pause: only the application can confirm its copy, or abandon
+                return
+            if not self.whole([self.read(i) for i in range(self.n)]):
                 self.commit(phase="FAILED", reason="STORAGE_LOST", restoring=False)
                 return
-        if doubt and phase not in ("RECEIVING", "WAIT_RECOVERY", "REPAIR"):
+            doubt = set()
+        elif doubt and phase.startswith("VERIFY"):
             phase = "RECEIVING" if self.rlist is None else "REPAIR"
         self.commit(valid=self.valid - doubt, uncertain=self.uncertain | doubt, phase=phase, damage=set(), restoring=False)
         self.restores += 1
+
+    def confirm(self):
+        """The application holds its own durable copy that matches the whole-object SHA-256."""
+        if self.phase == "PUBLISHING" and self.exposed:
+            self.handed = True
+            self.commit(phase="VERIFIED", restoring=False, waiting=False)
+
+    def abandon(self):
+        if self.phase in ACTIVE:
+            self.commit(phase="ABANDONED", restoring=False, waiting=False)
 
     def settle(self, i):
         """Recheck an uncertain chunk against the governing list. Good bytes count as if they had just arrived."""
@@ -302,6 +329,7 @@ class Receiver:
     def work(self):
         if self.restoring:
             self.restore()
+            return not self.waiting
         elif self.phase in ("VERIFY_NORMAL", "VERIFY_REPAIR"):
             if self.whole([self.read(i) for i in range(self.n)]):
                 self.commit(phase="PUBLISHING")
@@ -315,7 +343,7 @@ class Receiver:
                 self.at("publish")
             else:
                 self.commit(phase="VERIFIED")
-        elif self.phase in ("RECEIVING", "REPAIR"):
+        elif self.phase in WRITING:
             for i in sorted(self.uncertain):
                 if self.has(self.kind(), i):
                     self.settle(i)
@@ -437,7 +465,11 @@ class Receiver:
         fresh = [i for i in range(self.n) if self.wants(i) and i not in self.uncertain and self.has(kind, i)
                  and i not in again and self.ready(kind, i)]
         size = window or rng.choice((1, 3, 8, self.n))
-        batch = (again + fresh[:size])[:self.limit]
+        batch, room = [], self.limit
+        for i in again + fresh[:size]:
+            if self.size(i) <= room:
+                batch.append(i)
+                room -= self.size(i)
         for i in batch:
             self.asked.setdefault((kind, self.page_of(kind, i)), set()).add(i)
         if batch:
@@ -447,7 +479,9 @@ class Receiver:
     def check(self):
         """Honest progress: every reported bit describes bytes on stable storage that pass the governing list."""
         if self.phase in ("VERIFIED", "CONFIRMED"):
-            assert self.whole(self.bytes.disk), "verified with wrong bytes"
+            assert self.handed or self.whole(self.bytes.disk), "verified with wrong bytes"
+            if self.handed:
+                return  # COMPLETE now rests on the application's copy, not on the engine's
         if self.restoring or self.phase is None or self.phase in ("FAILED", "ABANDONED"):
             return
         for i in self.valid:
@@ -458,7 +492,7 @@ class Receiver:
                 assert good["crc"] or (good["sha"] and self.rlist is not None), "progress describes damaged bytes"
         assert not self.valid & self.uncertain, "uncertain bytes are counted as validated"
         assert len(self.held) <= self.slots and self.recoveries <= 1
-        assert sum(len(self.open(k)) for k in self.asked) <= self.limit, "too much outstanding"
+        assert sum(self.size(i) for k in self.asked for i in self.open(k)) <= self.limit, "too much outstanding"
 
 
 def run(seed):
@@ -466,14 +500,18 @@ def run(seed):
     n = rng.randrange(0, 40)
     widths = [rng.choice((None, 1, 2, 5, 9)) for _ in range(2)]
     s = Sender(n, *widths, gen_steps=rng.randrange(1, 6))
+    chunk = rng.choice((1, 5))
     r = Receiver(n, *widths, cache=rng.choice((1, 1, 2, 4)), durable_pages=rng.random() < .5, evidence=rng.random() < .5,
-                 durable_reads=rng.random() < .3, limit=rng.choice((1, 4, 16, None)))
+                 durable_reads=rng.random() < .3, limit=rng.choice((chunk, 4 * chunk + 1, 16 * chunk, None)),
+                 quiet=rng.random() < .5, chunk=chunk, tail=rng.randrange(1, chunk + 1))
     loss, dup, collide = rng.choice((0, .1, .4)), rng.choice((0, .2)), rng.choice((0, .05, .3))
     rate, wander, seek, calm_at = rng.choice((0, .002, .02)), rng.choice((0, .1, .5)), rng.choice((0, 0, .01, .05)), 3000
     net, seen, step, calm = [], set(), 0, False
 
     def neighbours():
         """Validated chunks that a failed write also changed: on disk, and perhaps not yet visible to readers."""
+        if r.quiet and r.phase not in WRITING:
+            return []  # the adapter promises this; no write is outstanding
         hit = rng.sample(sorted(r.valid), min(len(r.valid), rng.choice((0, 1, 1, 3))))
         return [(i, rng.choice((-i - 1, -i - 1000)), rng.random() < .5) for i in hit]
 
@@ -490,14 +528,23 @@ def run(seed):
     r.flush_fault = flush_fault
     for step in range(60000):
         calm = step >= calm_at
-        if r.phase in ("CONFIRMED", "FAILED"):
+        if r.phase in ("CONFIRMED", "FAILED", "ABANDONED"):
             break
         was = r.phase
         try:
             if rng.random() < 0.5:
                 r.work()
-            if was == "PUBLISHING" and r.phase in ("RECEIVING", "REPAIR"):
-                seen.add("returned-from-publishing")
+            was = was or ""
+            assert was != "PUBLISHING" or r.phase in ("PUBLISHING", "VERIFIED", "FAILED"), "a sealed object was reopened"
+            if was.startswith("VERIFY") and r.phase in WRITING:
+                seen.add("returned-from-verify")
+            if r.waiting:  # the application copies what it can read, checks it, and confirms or gives up
+                seen.add("paused-sealed")
+                if r.exposed and r.whole(r.bytes.cache) and rng.random() < .5:
+                    seen.add("confirmed-by-application")
+                    r.confirm()
+                else:
+                    r.abandon()
             for _ in range(2):
                 if not net:
                     break
@@ -567,26 +614,31 @@ def run(seed):
     if r.phase == "CONFIRMED" and s.phase != "SENT_COMPLETE":
         raise AssertionError("confirmed without sender completion")
     if r.phase == "FAILED":
-        assert r.exposed, "failed although the object was still private and the sender had its source"
+        assert r.reason == "STORAGE_LOST" and r.durable_reads, "failed without stable proof of damage to a sealed object"
+    if r.phase == "ABANDONED":
+        assert not (r.quiet or r.evidence and not r.damage or r.durable_reads), "an ordinary stop needed the application"
     return r.phase, r.reason, seen, step
 
 
 def main():
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 5000
     first = int(sys.argv[2]) if len(sys.argv) > 2 else 1
-    totals, lost = {}, 0
+    totals, lost, given_up = {}, 0, 0
     for seed in range(first, first + runs):
         try:
             phase, reason, seen, step = run(seed)
         except AssertionError as error:
             raise SystemExit(f"seed {seed}: {error}")
         if phase == "FAILED" and reason == "STORAGE_LOST":
-            lost += 1  # bytes destroyed after they became visible, reported as a storage failure
+            lost += 1  # bytes destroyed after the object was sealed, reported as a storage failure
+        elif phase == "ABANDONED":
+            given_up += 1  # sealed bytes in doubt, no way to read stable storage: paused, then the application decided
         elif phase != "CONFIRMED":
             raise SystemExit(f"seed {seed}: ended in {phase} ({reason}) at step {step}")
         for name in seen:
             totals[name] = totals.get(name, 0) + 1
-    print(f"check_lifecycle: ok, {runs} runs from seed {first}; {runs - lost} confirmed, {lost} storage lost")
+    print(f"check_lifecycle: ok, {runs} runs from seed {first}; {runs - lost - given_up} confirmed, "
+          f"{lost} storage lost, {given_up} paused and abandoned")
     print("  runs that covered:", ", ".join(f"{k} {v}" for k, v in sorted(totals.items())))
 
 

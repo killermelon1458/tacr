@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Can the Draft 3 design checks fail? Break one rule at a time in a scratch copy and see which check notices.
 
-Four copies run at a time. A mutant that hangs counts as noticed: the models have step limits and a fault-free end.
-EQUIVALENT lists rules whose removal changes no outcome, with the reason; anything else that survives is an error.
+Several copies run at a time, leaving some processors free. A mutant that hangs counts as noticed: the models have step limits and a fault-free end.
+Every mutant must be noticed; one that survives is an error.
 Usage: check_mutations.py [part of a name ...]
 """
 import concurrent.futures
+import os
 import pathlib
 import shutil
 import subprocess
@@ -16,29 +17,36 @@ TOOLS = pathlib.Path(__file__).resolve().parent
 REPO = TOOLS.parents[3]
 LIFE, STORE, RULES, LAYOUT = "check_lifecycle.py", "check_storage.py", "check_rules.py", "check_layout.py"
 SUITES = {
-    LIFE: [[RULES, "b1", "h2", "r4", "h3"], [RULES, "r1", "kreq", "h1"], [LIFE, "600", "1"]],
+    LIFE: [[RULES, "b1", "h2", "r4", "h3"], [RULES, "r1", "kreq", "h1", "older"], [LIFE, "600", "1"]],
     STORE: [[STORE]],
     LAYOUT: [[LAYOUT]],
 }
 MUTANTS = [
     # --- receiver
     ("validated chunk may be overwritten", LIFE, "if i in self.valid or not self.has(kind, i)", "if not self.has(kind, i)"),
+    ("late DATA judged by the selection", LIFE, "if i in self.valid or not self.has(kind, i)", "if not self.wants(i) or not self.has(kind, i)"),
     ("uncertain chunk rechecked by CRC in repair", LIFE, "if self.passes(self.kind(), i, value):", 'if self.passes("crc", i, value):'),
     ("page checked by CRC in repair", LIFE, 'not self.passes("sha", i, self.read(i))', 'not self.passes("crc", i, self.read(i))'),
     ("repair DATA judged by CRC", LIFE, "or not self.passes(kind, i, value):", 'or not self.passes("crc", i, value):'),
     ("cached bytes trusted in a recheck", LIFE, "            if not self.durable_reads:\n                self.write(i, value)",
      "            if False:\n                self.write(i, value)"),
-    ("cached bytes trusted in a whole check", LIFE, "if not self.durable_reads:  # the bytes read", "if False:  # the bytes read"),
     ("failed payload flush ignored", LIFE, "        if not self.flush():\n            self.stop()  # nothing",
      "        if self.flush() is None:\n            self.stop()  # nothing"),
-    ("failed whole check overruled by CRC", LIFE, "if self.whole(values := [self.read(i) for i in range(self.n)]):",
-     'values = [self.read(i) for i in range(self.n)]\n            if all(self.passes("crc", i, v) for i, v in enumerate(values)):'),
-    ("reopens an object that is already visible", LIFE, "            elif self.exposed:", "            elif False:"),
+    ("sealed object judged by cached bytes", LIFE, "            if not self.durable_reads:\n                self.waiting = True",
+     "            if False:\n                self.waiting = True"),
+    ("sealed object goes on with bytes in doubt", LIFE, 'if phase == "PUBLISHING" and doubt:', "if False:"),
+    ("sealed object reopened", LIFE, "                self.waiting = True  # pause: only the application can confirm its copy, or abandon\n",
+     '                self.commit(phase="RECEIVING", valid=set(), uncertain=set(self.valid), damage=set(), restoring=False)\n'),
+    ("failed whole check overruled by CRC", LIFE, "            if not self.whole([self.read(i) for i in range(self.n)]):\n                self.commit(phase=\"FAILED\", reason=\"STORAGE_LOST\"",
+     "            if not all(self.passes(\"crc\", i, self.read(i)) for i in range(self.n)):\n                self.commit(phase=\"FAILED\", reason=\"STORAGE_LOST\""),
+    ("verification goes on with bytes in doubt", LIFE, 'elif doubt and phase.startswith("VERIFY"):', "elif False:"),
     ("damage evidence dies with the process", LIFE, "        self.held, self.asked = dict.fromkeys(self.held, False), {}\n",
      "        self.held, self.asked, self.damage = dict.fromkeys(self.held, False), {}, set()\n"),
     ("damage evidence dropped before the commit", LIFE, '        self.at("restore")\n',
      '        self.damage = set()\n        self.at("restore")\n'),
-    ("missing evidence taken as no damage", LIFE, "if self.evidence else set(self.valid)", "if True else set(self.valid)"),
+    ("missing evidence taken as no damage", LIFE, "            doubt = set(self.valid)\n", "            doubt = set()\n"),
+    ("no write outstanding: assumed while writing", LIFE, "elif self.quiet and self.phase not in WRITING:", "elif self.quiet:"),
+    ("no write outstanding: assumed without the declaration", LIFE, "elif self.quiet and self.phase not in WRITING:", "elif self.phase not in WRITING:"),
     ("uncertain chunks forgotten", LIFE, "uncertain=self.uncertain | doubt", "uncertain=self.uncertain"),
     ("uncertain chunks shown as validated", LIFE, "(len(self.valid), len(self.uncertain))", "(len(self.valid | self.uncertain), 0)"),
     ("uncertain chunks requested before the recheck", LIFE, "if self.wants(i) and i not in self.uncertain and", "if self.wants(i) and"),
@@ -46,9 +54,12 @@ MUTANTS = [
     ("unselected page may enter", LIFE, "or (kind, p) in self.held or not self.needed(kind, p):", "or (kind, p) in self.held:"),
     ("unrequested page is pinned", LIFE, "return not self.needed(*key) and (key[0] != self.kind() or self.held[key] or not self.open(key))",
      "return not any(i not in self.valid for i in self.span(*key))"),
+    ("page given up before it was useful", LIFE, "if key in self.held and (self.held[key] or self.droppable(key)):", "if key in self.held:"),
     ("owed answer is given up on a seek", LIFE, "{min(left)} if left and not self.held[key] and not supersede else set()", "set()"),
     ("supersede ignored", LIFE, "and not supersede else set()", "else set()"),
-    ("outstanding work unlimited", LIFE, "batch = (again + fresh[:size])[:self.limit]", "batch = again + fresh[:size]"),
+    ("outstanding work unlimited", LIFE, "if self.size(i) <= room:", "if True:"),
+    ("outstanding limit counts chunks", LIFE, "room -= self.size(i)", "room -= 1"),
+    ("window smaller than a chunk accepted", LIFE, "if n and self.limit < max(", "if n < 0 and self.limit < max("),
     ("unchecked recovery pages not fetched", LIFE, 'return kind == self.kind() and ((kind == "sha" and p not in self.checked) or any',
      "return kind == self.kind() and (any"),
     ("verification with unchecked pages", LIFE, 'and self.checked >= set(self.all_pages("sha")):', ":"),
@@ -64,45 +75,45 @@ MUTANTS = [
      "self.cursor[c] = i + 1"),
     ("completion keeps pending output", LIFE, "            self.restart()  # discards pending", "            pass  # discards pending"),
     # --- publication
-    ("failed name flush only repeated", STORE, "            if not published and not old:", "            if False:"),
-    ("failed payload flush only repeated", STORE, "                    if not old:\n                        fs.write(inode, inode.cache)",
-     "                    if False:\n                        fs.write(inode, inode.cache)"),
-    ("failed flush of a copy only repeated", STORE, "                    except FlushError:\n                        fs.write(second, inode.cache)",
-     "                    except FlushError:\n                        pass"),
-    ("existing staging file deleted", STORE, '        except Exists:\n            rec["intent"] = None\n            continue',
-     '        except Exists:\n            fs.unlink(name)\n            rec["intent"] = None\n            continue'),
+    ("unrepeatable name flush accepted", STORE, 'repeatable and (how != "rename" or strong)', '(how != "rename" or strong)'),
+    ("rename accepted with a weak identity", STORE, 'repeatable and (how != "rename" or strong)', "repeatable"),
+    ("failed payload flush only repeated", STORE, "if inode is not None and redo is not None:", "if False:"),
+    ("name flush not awaited", STORE, "                yield from flush_until_done(fs)\n            flushed = True", "                pass\n            flushed = True"),
+    ("existing staging file deleted", STORE, '        except Exists:\n            yield\n', '        except Exists:\n            fs.unlink(name)\n            yield\n'),
     ("staging name not recorded first", STORE, '        rec["intent"] = name\n', '        rec["intent"] = None\n'),
-    ("ambiguous staging file deleted", STORE, "    if private:\n        yield from remove(rec, fs, name)\n    else:",
-     "    if name in fs.vis:\n        fs.unlink(name)\n    else:"),
-    ("ambiguous staging file not reported", STORE, '        rec["report"].add(name)  # may be ours', "        pass  # may be ours"),
-    ("cleanup without an ownership check", STORE, '            elif state == "ours":\n                rec["removing"]',
-     '            elif name in fs.vis:\n                rec["removing"]'),
-    ("removal not recorded first", STORE, '                rec["removing"] = True', '                rec["removing"] = False'),
-    ("last copy deleted by cleanup", STORE, 'and state == "ours" and mine(rec["final"]) != "ours" \\\n                    and not old:', "and False:"),
-    ("weak identity trusted without a rehash", STORE, 'return "ours" if inode.cache == "object" else "other"', 'return "ours"'),
-    ("foreign final file replaced", STORE, '        elif final == "other":\n', '        elif final == "other":\n            fs.unlink(rec["final"])\n'),
-    ("cancel ignores a visible output", STORE, 'if rec["cancel"] and final != "ours":', 'if rec["cancel"]:'),
-    ("cancel during a repeat claims there is no output", STORE, 'note="output may exist" if rec["redo"] else None', "note=None"),
+    ("intent deletes a file with content", STORE, "    if name in fs.vis and fs.vis[name].cache:", "    if False:"),
+    ("equal bytes taken for ownership", STORE, '    return "unknown"', '    return "ours" if inode.cache == OBJECT else "other"'),
+    ("reused number taken for ownership", STORE, '    return "unknown"', '    return "ours" if fs.ident(inode) == rec["id"] else "other"'),
+    ("foreign final file replaced", STORE, '        elif final == "other":\n            if not spare', '        elif final == "other":\n            fs.unlink(rec["final"])\n            if not spare'),
+    ("cancel always claims there is no output", STORE, 'note=None if certain else "output may exist"', "note=None"),
     ("cancel waits for unreadable storage", STORE, 'if cancel and rec["phase"] == "PUBLISHING":', "if False:"),
+    ("cleanup without looking at the output", STORE, 'safe = whose(rec, fs) == "ours" if', "safe = True if"),
+    ("only the last private copy protected", STORE, 'safe = whose(rec, fs) == "ours" if', 'safe = name != rec["stage"] or whose(rec, fs) == "ours" if'),
+    ("failure deletes private copies", STORE, 'else rec["phase"] == "ABANDONED" and not rec["note"]', "else True"),
+    ("unrecorded removal not flushed again", STORE, "yield from flush_until_done(fs)  # a removal", "pass  # a removal"),
+    # --- in place, damage
+    ("in-place file not checked when opened", STORE, 'if handle is None or fs.ident(handle) != rec["id"] or len(handle.cache) != rec["size"]:', "if handle is None:"),
+    ("in-place name not checked at the end", STORE, 'if named is not handle or len(named.cache) != rec["size"]:', "if False:"),
+    ("in-place replay does not look at the range", STORE, "elif replay and not fs.strong and", "elif False and"),
+    ("evidence without the neighbours before", STORE, "start = offset // unit * unit", "start = offset"),
+    ("evidence without the neighbours after", STORE, "end = min(length, -(-(offset + count) // unit) * unit)", "end = offset + count"),
     # --- hand-over, records, budgets
-    ("own copy judged before asking the application", STORE, "explore(True, True, by_rename)", "explore(True, False, by_rename)"),
+    ("own copy judged before asking the application", STORE, "durable_engine=True, ask_first=True,", "durable_engine=True, ask_first=False,"),
+    ("No before the application has looked", STORE, "hasty=False,", "hasty=True,"),
+    ("own copy deleted while the answer is pending", STORE, "eager=False)", "eager=True)"),
     ("late confirmation changes the outcome", STORE, 'go(known=True, late="too late")', 'go(known=True, late="too late", phase="VERIFIED")'),
-    ("COMPLETE before the application confirms", STORE, 'if phase == "VERIFIED":\n                go(wire=True)', 'if phase == "PUBLISHING":\n                go(wire=True)'),
+    ("COMPLETE before the application confirms", STORE, 'if phase == "VERIFIED":\n                go(sender', 'if phase == "PUBLISHING":\n                go(sender'),
     ("unclear append ignored", STORE, 'if unclear and rule != "ignore-unclear":', "if False:"),
-    ("older checkpoint used as it is", STORE, 'if rule == "silent-fallback":', "if True:"),
-    ("admission before the inventory", STORE, "if self.waiting and key not in self.held:", "if False:"),
+    ("older checkpoint used as it is", STORE, 'if rule != "silent-fallback":', "if False:"),
+    ("older checkpoint used with everything uncertain", STORE, 'elif rule == "older":', "else:\n                    pass\n                if not readable:"),
+    ("unclear decision dropped", STORE, 'seen, bad = explore("corrected")', 'seen, bad = explore("forget")'),
+    ("reservation before the inventory is complete", STORE, "        if self.waiting:\n", "        if self.waiting and key not in self.held:\n"),
     ("restored storage not charged", STORE, "            self.held[key] = dict(amounts)", "            self.held[key] = {}"),
     ("unreconciled reservation returned", STORE, "        if reconciled:\n", "        if True:\n"),
-    ("reachable cleanup written off", STORE, "        if not storage_gone:\n            return False\n", ""),
+    ("leftovers given up without the application", STORE, "        if not decided:\n            return False\n", ""),
     # --- arithmetic
     ("proof total off by a subtree", LAYOUT, "k * (k.bit_length() - 1)", "k * k.bit_length()"),
 ]
-EQUIVALENT = {
-    "unselected page may enter":
-        "such a page is droppable at once, so it never holds a slot against a selected one; ignoring it saves a copy",
-    "repair DATA before its page is checked":
-        "safe either way (check_rules kreq); kept so that no chunk is written while its page is being checked",
-}
 
 
 def attempt(mutant):
@@ -138,13 +149,11 @@ def attempt(mutant):
 def main():
     chosen = [m for m in MUTANTS if not sys.argv[1:] or any(a in m[0] for a in sys.argv[1:])]
     wrong, survived = 0, []
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max(2, (os.cpu_count() or 2) - 4)) as pool:
         for name, result in pool.map(attempt, chosen):
-            expected = name in EQUIVALENT
             if result == "SURVIVED":
                 survived.append(name)
-                result += f", as expected: {EQUIVALENT[name]}" if expected else " UNEXPECTEDLY"
-            wrong += "BROKEN" in result or "UNEXPECTEDLY" in result or (expected and "SURVIVED" not in result)
+            wrong += "BROKEN" in result or result == "SURVIVED"
             print(f"{name}: {result}")
     print(f"check_mutations: {'FAILED' if wrong else 'ok'}, {len(chosen)} rules broken, "
           f"{len(chosen) - len(survived)} noticed, {len(survived)} survived")

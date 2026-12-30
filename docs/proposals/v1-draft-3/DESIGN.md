@@ -2,6 +2,9 @@
 
 > **PROPOSED DRAFT 3. NOT APPROVED FOR IMPLEMENTATION.** Supports [PROTOCOL.md](PROTOCOL.md).
 
+**Guiding policy:** recover reliably from ordinary interruptions, and pause or fail explicitly in extreme ones instead of guessing
+([decision 0004](../../../decisions/0004-bounded-recovery-fail-closed.md)).
+
 ## 1. What limits Draft 2
 
 Three messages must each hold something for every chunk: the CRC-32C list (4 octets per chunk), the SHA-256 recovery
@@ -15,7 +18,7 @@ message grows with the object.
 | Accidental corruption in transit | Frame CRC-32C, then the page's root check or the chunk's CRC-32C | Item dropped and requested again |
 | Page mixed up, stale or from another transfer | Root check at that exact index | Rejected, unless its content is identical |
 | Sender's stored CRC-32C or recovery list was damaged | The sender checks each page or inline list against its committed root or tag before sending it, and never derives a new root from a stored list | The sender pauses, and the application may allow one new pass. No second, conflicting list is ever sent |
-| Stored bytes change after they were verified | Damage evidence, then the whole-object SHA-256 before publication continues | Repaired while the object is private, otherwise a storage failure. Matching CRC-32Cs never overrule the whole digest |
+| Stored bytes change after they were verified | Damage evidence, then the whole-object SHA-256 | Repaired until the object is sealed. After that a pause or a storage failure, never a rewrite. Matching CRC-32Cs never overrule the whole digest |
 | Source changed after the offer | CRC-32C check against the committed list before each DATA; full check in the recovery job; whole-object SHA-256 at the receiver | SOURCE_CHANGED, or a failure at the receiver. Never false success |
 | Sender's list is consistent but wrong for the data | Sender's CRC check before each DATA; whole-object SHA-256 at the receiver | Explicit failure, never false success |
 | Attacker can alter messages; offer not authenticated | **Nothing in TACR** | Attacker can substitute the whole object. The application must authenticate the channel |
@@ -98,6 +101,10 @@ chunk to request, and the new page had no place.
 The default asks for at most one chunk per held page that the application no longer wants. That is the price of never
 throwing away an answer that is already on its way. It is stated in the selection call, not hidden.
 
+**Late answers after "supersede".** An earlier text promised to discard them. That cannot be kept: DATA carries no request number, so the
+receiver cannot tell an old answer from a new one. Adding a number would change the wire format to throw away correct data. Superseding
+therefore ends the *obligation*, and late DATA is judged by the ordinary rules.
+
 ### 3.4 Field widths
 
 Chunk indexes widen from u32 to u64. This costs 4 octets per DATA message: 0.4 % at 1 KiB and 0.006 % at 64 KiB. Keeping u32 would cap
@@ -146,20 +153,39 @@ Bytes that pass are written again unless the adapter can read stable storage. Ot
 system's cache could be declared durable. For an adapter whose writes cannot affect other bytes nothing is in doubt, so
 none of this work arises.
 
-### 3.8 Damage found before publication
+### 3.8 Damage found after sealing
 
-An object can be damaged between its final check and its publication. Until something is visible, no COMPLETE was sent and the
-sender still has its source, so the transfer returns to RECEIVING or REPAIR through the same restore rule as the verification
-phases. This adds no state. Once a name is visible or the application was offered the object, somebody may already be using
-it, so the transfer fails instead.
+The second revision let a still private object return from PUBLISHING to repair, and let a restore rewrite a whole object whose cached bytes
+matched. The third review showed that this rewrote objects which were already visible, and that an interrupted rewrite could destroy them.
+
+| Option | Verdict |
+|---|---|
+| Return to repair while the object is "certainly private" | Removed. It needs proof that nothing was ever visible or offered, for a moment that usually lasts milliseconds |
+| Rewrite sealed bytes that match in a cache | Removed. A crash in the middle can destroy the only good copy |
+| **Never write a sealed object** | **Chosen.** Stable bytes decide if the adapter can read them; otherwise the application confirms its copy or abandons. An ordinary stop needs none of this, because no write was outstanding |
+
+The verification phases still return to RECEIVING or REPAIR, since the object is not sealed there.
 
 ### 3.9 Rules that were tested for removal
 
 | Rule | Result | Decision |
 |---|---|---|
-| Accept repair DATA only after its page is in K | Not needed for safety. An exhaustive search of a small repair (`kreq`) finds the same results with and without it | Kept. It costs one condition, and no chunk is written while its page is being checked |
+| Accept repair DATA only after its page is in K | Not needed for the final bytes. An exhaustive search of a small repair (`kreq`) finds the same results with and without it | Kept, and tested directly: correct DATA that arrives before the check writes nothing and leaves V unchanged |
 | Sequence numbers in the journal | Not needed for safety, because records only add. The model loses and reorders records (`records`) | No longer required, only recommended for noticing damage |
 | Prescribed bitmap layout, journal format and segment size | They do not affect interoperability | Replaced by required guarantees; the layout is one example |
+
+### 3.10 Recovery that was removed
+
+| Removed | Now | When it is noticed in practice |
+|---|---|---|
+| Starting again from an older checkpoint | The transfer stays closed until the application sets it aside, and the object is sent again under a new ID | Only when a committed record is damaged. An interrupted commit is not such a case |
+| Treating any unclear commit as "did not happen" | Only additions may be forgotten. Any other decision is committed again | A short extra pause after a failed commit |
+| Taking a published name back and publishing again | The directory is flushed again. Adapters must declare that this is enough | Platforms that cannot show it use in-place output or hand-over |
+| Recognizing a published file by its content | The transfer pauses if ownership is unclear | Never with the adapters in STORAGE_AND_RESOURCES.md section 5.7 |
+| Engine-created files outside a private directory | Not supported | An application that wants this supplies the file itself |
+| Returning from PUBLISHING to repair; rewriting sealed bytes | Pause or storage failure | Only after damage to an object that was already complete |
+| Deleting private copies after a failure or an unclear cancellation | They are kept until the application disposes of them, or allowed it in advance | Space stays in use until then |
+| Resuming one transfer while other records are still being counted | It waits for the inventory | Shortly after a restart |
 
 ## 4. Conflicts found in existing requirements
 
@@ -168,7 +194,7 @@ it, so the transfer fails instead.
 | AGENTS.md section 6 required each manifest to fit one message, and section 7 deferred pagination | Changed by the owner's 2026-12-29 approval; see [decision 0003](../../../decisions/0003-draft3-paged-lists-and-windowed-requests.md) |
 | Draft 2 restore rechecks chunks against the CRC-32C list, which may no longer be held | A chunk in doubt leaves V before any progress is shown, and returns only after its page was fetched and its bytes were checked. PROTOCOL.md section 6.4 |
 | Draft 2 says "do not add app-unselected bits" to a request, but a page that owes an answer must be able to repeat its request | One narrow exception, at most one chunk per held page, documented in the selection call and avoidable with "supersede". PROTOCOL.md section 6.2 |
-| Draft 2 lets a failed flush pause and be retried, without saying what the retry must redo | The operation is repeated, not only the flush. STORAGE_AND_RESOURCES.md section 5.3 |
+| Draft 2 lets a failed flush pause and be retried, without saying what the retry must redo | Payload is written again and then flushed. A name is only flushed again, which the adapter must declare to be enough. STORAGE_AND_RESOURCES.md section 5.3 |
 | Draft 2 defines completion as durable but allows memory-only stores, which send COMPLETE today | COMPLETE needs engine-guaranteed durability or a confirmed application hand-over. PROTOCOL.md section 6.5 |
 | Draft 2 repair needs both the SHA-256 and the CRC-32C entry | SHA-256 alone decides in REPAIR |
 | Separate scan and repair phases would need the whole recovery list, or a second download of it | Phases merged; pages are checked one at a time |
@@ -240,7 +266,7 @@ C = B − 40. "Pages × entries (d)" describes a paged list. Percentages are of 
 |---|---|---|
 | Normal transfer | 1 full read to prepare, 1 to send | 1 full write, 1 read to verify |
 | Recovery adds | 1 full read, then the repaired chunks | Up to 2 more full reads (check, verify), plus the repaired chunks |
-| An unclean stop adds | Nothing, or 1 full read if a recovery list was lost | Only if the adapter cannot bound damage: 1 read of what was received, and 1 write of the same bytes if it cannot read stable storage |
+| An unclean stop adds | Nothing, or 1 full read if a recovery list was lost | While receiving or repairing, and only without damage evidence: 1 read of what was received, and 1 write of the same bytes if it cannot read stable storage |
 
 These figures assume that the sender kept its lists and trees and that no read or write had to be repeated. Draft 3 adds
 no full pass over the payload in a normal transfer. For 100 GiB at 64 KiB messages:
@@ -256,11 +282,16 @@ These are calculated from the format. Real memory use must be measured once it i
 
 - **The sender reserves space it will rarely use.** Room for the recovery list is set aside before the offer: 52.5 MB for
   100 GiB at 64 KiB messages, but 4.9 GB at 1 KiB.
-- **A crash costs local work** if the storage cannot bound damage: reading, and usually rewriting, everything received so far.
+- **A crash while receiving costs local work** if the storage keeps no damage evidence: reading, and usually rewriting, everything
+  received so far.
 - **Changing pages has a price.** By default a page that was asked must answer once. With "supersede" the application can
   waste everything it asks for.
-- **A failed directory flush makes the final name disappear for a moment**, because the publication is made again. The
-  transfer was not reported as complete at that point.
+- **Engine-guaranteed publishing demands more of the adapter:** a repeatable name flush and a private directory. No platform has been
+  qualified yet. In-place output needs neither.
+- **A damaged lifecycle record costs the whole transfer,** even if every payload byte is good.
+- **Kept copies use space** after a failure until the application disposes of them.
+- **On a shared destination, another program can remove the output** just after the last check and before the private copy goes.
+  The engine cannot prevent that, and it cannot prevent the same removal a moment later either.
 - **Volatile engine state cannot repeat a lost COMPLETE after a restart.** This is stated, not solved.
 - **Lost pages cost a round trip** in which their chunks cannot be used. Requesting pages early hides most of it.
 - **A receiver that drops pages** downloads them again. That is its own choice of memory over bandwidth.

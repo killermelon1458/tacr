@@ -1,7 +1,7 @@
 # TACR V1 Draft 3 (proposed): large files
 
-> **PROPOSED DRAFT 3. NOT APPROVED FOR IMPLEMENTATION.** Revised a second time on 2026-12-29, after an independent re-review
-> and an adversarial review, and waiting for another independent re-review. The active specification is [V1 Draft 2](../../../spec/v1/README.md), and both libraries
+> **PROPOSED DRAFT 3. NOT APPROVED FOR IMPLEMENTATION.** Revised a third time on 2026-12-29, after a third
+> independent review, and waiting for a focused independent review. The active specification is [V1 Draft 2](../../../spec/v1/README.md), and both libraries
 > implement Draft 2 only.
 
 Draft 2 caps a file at 134 MB with 64 KiB messages, because every per-chunk list must fit in one message. Draft 3
@@ -14,8 +14,9 @@ size no longer limits the file.
 | [STORAGE_AND_RESOURCES.md](STORAGE_AND_RESOURCES.md) | Limits, reservations, publishing the result, progress records |
 | [DESIGN.md](DESIGN.md) | Trust analysis, alternatives, costs |
 | [PLAN.md](PLAN.md) | Stages, tests, migration, checks already run |
-| [AUDIT_RESOLUTION.md](AUDIT_RESOLUTION.md) | Every finding of the three reviews and its correction, and what happens to each Draft 2 rule |
+| [AUDIT_RESOLUTION.md](AUDIT_RESOLUTION.md) | Every finding of the four reviews and its correction, and what happens to each Draft 2 rule |
 | [Decision 0003](../../../decisions/0003-draft3-paged-lists-and-windowed-requests.md) | Approved scope and proposed decisions |
+| [Decision 0004](../../../decisions/0004-bounded-recovery-fail-closed.md) | Approved policy: bounded recovery, fail closed |
 
 ## How a large transfer works
 
@@ -39,7 +40,10 @@ Files whose checksums fit in the offer skip step 3 and need no extra round trip.
 | SHA-256 prefix | `TACR-V1-D3`, so Draft 2 and Draft 3 builds reject each other |
 | Recovery | SCAN_RECOVERY merges into REPAIR; SHA-256 alone decides there |
 | Restart | Chunks in doubt are shown apart from validated ones and rechecked locally. Only missing or bad bytes are sent again |
-| Failed flush | The operation is repeated, not just the flush |
+| Failed flush | Payload is written again, then flushed. Names are flushed again, which the adapter must declare to be enough |
+| Sealed object | Never written again once it has passed the whole-object check. Doubt means a pause or a failure |
+| Damaged records | Damaged progress is rechecked. A damaged lifecycle state closes the transfer; no older record is used |
+| Files | The engine changes only what it holds in exclusive use, and deletes nothing after a failure or an unclear outcome |
 | Selection | A page needs selected work, or an unanswered request, to keep its place |
 | Sender | One pending bit for every chunk and page, so a valid request is never refused |
 | Completion | New PUBLISHING state. COMPLETE needs durable storage or the application's confirmation, so memory stores no longer send it by themselves |
@@ -51,7 +55,7 @@ handshake, terminal states and the application's control of transport, timing an
 
 | # | Decision | Status |
 |---|---|---|
-| 1 | Adopt this design as V1 Draft 3 and start stage 1 (specification and fixtures) | **Open.** Independent re-review of this revision first, then the owner |
+| 1 | Adopt this design as V1 Draft 3 and start stage 1 (specification and fixtures) | **Open.** Focused independent review of this revision first, then the owner |
 | 2 | Compute the recovery list only when needed ([comparison](DESIGN.md#35-when-the-recovery-list-is-committed)) | Accepted by the owner, with the audit's conditions |
 | 3 | Shared default limits | Deferred to stage 2 |
 | 4 | Retire Python's SQLite payload storage | Favored by the owner; decided in stage 4 after [its conditions](STORAGE_AND_RESOURCES.md#58-pythons-sqlite-payload-storage) |

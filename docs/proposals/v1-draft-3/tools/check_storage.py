@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Storage-side models for the PROPOSED V1 Draft 3: publication, hand-over, progress records and shared budgets.
+"""Storage-side models for the PROPOSED V1 Draft 3: publication, hand-over, records, lifecycle authority and budgets.
 
 The file system, journal and application here are small abstractions with explicit faults: a flush can fail, drop what
 was queued, keep showing it to readers and then succeed. Nothing here is evidence about a real disk or platform.
@@ -23,19 +23,28 @@ class Offline(Exception):
 
 
 # --- Publication (STORAGE_AND_RESOURCES.md sections 5.1 to 5.5) ------------------------------------
+OBJECT = ("object",)
+
+
 class Inode:
-    def __init__(self, num, gen, owner, data=None):
+    """Content is a tuple of parts. A staged file has one part; a caller's container may have more."""
+
+    def __init__(self, num, gen, owner, data=()):
         self.num, self.gen, self.owner, self.cache, self.disk, self.dirty = num, gen, owner, data, data, False
 
 
 class FS:
-    """Names and contents as readers see them, and as a power loss would leave them."""
+    """Names and contents as readers see them, and as a power loss would leave them.
+    repeatable: a later successful name flush covers every change still visible; otherwise a failed one drops changes.
+    intruder: (n, name, data): another program replaces `name` immediately before the engine's n-th name operation,
+    after every check the engine made. It never touches the private names (tmp*): that is the ownership contract."""
 
-    def __init__(self, strong, failing):
-        self.vis, self.dur, self.queue, self.strong = {}, {}, [], strong
+    def __init__(self, strong, failing, repeatable=True, intruder=None):
+        self.vis, self.dur, self.queue, self.strong, self.repeatable = {}, {}, [], strong, repeatable
         self.gen, self.calls, self.failing, self.offline = 0, 0, dict(failing), False
+        self.ops, self.intruder, self.intruded, self.writes = 0, intruder, None, 0
 
-    def new(self, owner, data=None):
+    def new(self, owner, data=()):
         self.gen += 1
         used = {i.num for i in self.vis.values()}
         return Inode(next(k for k in itertools.count() if k not in used), self.gen, owner, data)  # numbers are reused
@@ -43,9 +52,13 @@ class FS:
     def ident(self, inode):
         return (inode.num, inode.gen) if self.strong else inode.num
 
+    def boundary(self):
+        self.ops += 1
+        if self.intruder and self.ops == self.intruder[0]:
+            self.foreign(*self.intruder[1:])
+
     def change(self, **names):
-        for table in (self.vis,):
-            self.apply(table, names)
+        self.apply(self.vis, names)
         self.queue.append(names)
 
     @staticmethod
@@ -54,16 +67,20 @@ class FS:
             table.pop(k, None) if v is None else table.update({k: v})
 
     def put(self, name, inode):
+        self.boundary()
         if name in self.vis:
             raise Exists(name)
         self.change(**{name: inode})
 
     def rename(self, old, new):
+        self.boundary()
         if new in self.vis:
             raise Exists(new)
+        assert self.vis[old].owner == "engine", "a foreign file was renamed"
         self.change(**{new: self.vis[old], old: None})
 
     def unlink(self, name):
+        self.boundary()
         assert self.vis[name].owner == "engine", "a file the engine did not create was deleted"
         self.change(**{name: None})
 
@@ -73,10 +90,11 @@ class FS:
 
     def flush_names(self):
         kept = self.fault()
-        for k, names in enumerate(self.queue):
-            if kept is None or kept >> k & 1:
+        left = [names for k, names in enumerate(self.queue) if kept is not None and not kept >> k & 1]
+        for names in self.queue:
+            if names not in left:
                 self.apply(self.dur, names)
-        self.queue = []
+        self.queue = left if self.repeatable else []
         if kept is not None:
             raise FlushError
 
@@ -88,9 +106,10 @@ class FS:
         if kept is not None:
             raise FlushError
 
-    def write(self, inode, data):
-        assert inode.owner == "engine" or inode.owner == "app", "a foreign file was written"
-        inode.cache, inode.dirty = data, True
+    def write(self, inode, data, part=None):
+        assert inode.owner in ("engine", "app"), "a foreign file was written"
+        inode.cache = data if part is None else inode.cache[:part] + data + inode.cache[part + 1:]
+        inode.dirty, self.writes = True, self.writes + 1
 
     def power_loss(self, kept):
         for k, names in enumerate(self.queue):
@@ -100,19 +119,38 @@ class FS:
         for i in self.vis.values():
             i.cache, i.dirty = i.disk, False
 
-    def foreign(self, name, data="foreign"):
+    def foreign(self, name, data=("foreign",)):
         """Another program puts a durable file under this name, replacing whatever was there."""
         self.vis.pop(name, None)
-        self.vis[name] = self.dur[name] = self.new("foreign", data)
+        self.vis[name] = self.dur[name] = self.intruded = self.new("foreign", data)
+        self.queue = [{k: v for k, v in names.items() if k != name} for names in self.queue]
+
+
+def supported(how, strong=True, private=True, repeatable=True, quiet=True):
+    """May the engine itself guarantee the result with this adapter? `private` is the exclusive-use contract."""
+    return bool(private and quiet and (how == "inplace" or repeatable and (how != "rename" or strong)))
 
 
 def new_record():
-    return {"phase": "NEW", "intent": None, "tries": 0, "stage": None, "id": None, "final": "final", "extra": [],
-            "report": set(), "removing": False, "redo": False, "cancel": False, "COMPLETE": False, "note": None, "closed": False}
+    return {"phase": "NEW", "intent": None, "tries": 0, "stage": None, "id": None, "copy": None, "final": "final",
+            "extra": [], "report": set(), "COMPLETE": False, "note": None, "closed": False, "size": 0}
 
 
-def make_private(rec, fs, private):
-    """Create one engine-owned file. The name is committed first; an existing file is never deleted or reused."""
+def flush_until_done(fs, redo=None, inode=None):
+    """Names: with a repeatable flush the flush is enough. Payload: the checked bytes are written again first."""
+    while True:
+        try:
+            fs.flush_names() if inode is None else fs.flush_data(inode)
+            return
+        except FlushError:
+            yield
+            if inode is not None and redo is not None:
+                fs.write(inode, *redo)
+
+
+def make_private(rec, fs):
+    """Create one engine-owned file. The name is committed first; an existing file is never deleted or reused.
+    Nothing is written to it before its identity is committed, so a file left by an intent is empty."""
     while True:
         name = f"tmp{rec['tries']}"
         rec["tries"] += 1
@@ -122,386 +160,511 @@ def make_private(rec, fs, private):
         try:
             fs.put(name, inode)
         except Exists:
+            yield
             rec["intent"] = None
             continue
         yield
-        try:
-            fs.flush_names()
-            return name, inode
-        except FlushError:
-            yield
-            fs.unlink(name)  # created a moment ago by this very process
-            try:
-                fs.flush_names()
-            except FlushError:
-                rec["report"].add(name)
-            rec["intent"] = None
+        yield from flush_until_done(fs)
+        return name, inode
 
 
-def resolve_intent(rec, fs, private):
+def resolve_intent(rec, fs):
     """After a stop between recording a name and recording the file's identity."""
     name = rec["intent"]
     if name is None:
         return
-    if private:
-        yield from remove(rec, fs, name)
+    if name in fs.vis and fs.vis[name].cache:
+        rec["report"].add(name)  # not empty, so it is not what this intent created
     else:
-        rec["report"].add(name)  # may be ours or not: never deleted, stays charged until the application decides
+        yield from remove(rec, fs, name)
     rec["intent"] = None
     yield
 
 
 def remove(rec, fs, name):
-    """Repeatable removal inside the private namespace. After a failed flush the change itself is made again."""
-    if name not in fs.vis:
-        fs.put(name, fs.new("engine"))
-    while True:
+    if name in fs.vis:
         fs.unlink(name)
         yield
-        try:
-            fs.flush_names()
-            return
-        except FlushError:
-            yield
-            fs.put(name, fs.new("engine"))
+    yield from flush_until_done(fs)
 
 
-def engine(rec, fs, how, private, cancel=False, spare=False, old=False):
+def whose(rec, fs):
+    """Is the final name the recorded file? Content never answers this. It is asked again before every use."""
+    inode, stage = fs.vis.get(rec["final"]), fs.vis.get(rec["stage"])
+    if inode is None:
+        return "absent"
+    if fs.strong:
+        return "ours" if fs.ident(inode) == rec["id"] else "other"
+    if stage is not None:
+        return "ours" if inode is stage else "other"  # both names exist now and can be compared
+    return "unknown"
+
+
+def engine(rec, fs, how, cancel=False, spare=False, discard=False):
     """One incarnation, resumed from the durable record `rec`. Each yield is a possible stop.
-    cancel: False, True (before publishing) or "late" (once the final name is visible).
-    how: link | rename | copy (staged elsewhere first) | inplace. old: the rule of revision ee48927, or of 4607a47."""
+    how: link | rename | copy (staged elsewhere first, then linked). In-place output is inplace() below.
+    cancel: False, "early", True (before publishing), "late" (once the final name is visible) or "force" (when a flush
+    keeps failing). discard: the application explicitly gives up what the engine kept."""
     if fs.offline:
         if cancel and rec["phase"] == "PUBLISHING":
             rec.update(phase="ABANDONED", note="output may exist")
         return
+    if rec["phase"] in ("NEW", "RECEIVING"):
+        yield from resolve_intent(rec, fs)
     if rec["phase"] == "NEW":
-        yield from resolve_intent(rec, fs, private)
-        if how == "inplace":
-            rec.update(phase="RECEIVING", stage="final", id=fs.ident(fs.vis["final"]))
-        else:
-            name, inode = yield from make_private(rec, fs, private)
-            rec.update(phase="RECEIVING", stage=name, id=fs.ident(inode), intent=None)
+        name, inode = yield from make_private(rec, fs)
+        rec.update(phase="RECEIVING", stage=name, id=fs.ident(inode), intent=None)
         yield
-
-    def mine(name):
-        """Is this name the recorded file? Weak identity needs help from a live comparison or the content."""
-        inode = fs.vis.get(name)
-        if inode is None:
-            return "absent"
-        if fs.ident(inode) != rec["id"]:
-            return "other"
-        if fs.strong or (private and name.startswith("tmp")):
-            return "ours"
-        if private and fs.vis.get(rec["stage"]) is inode:
-            return "ours"  # both names exist now and are the same file
-        return "ours" if inode.cache == "object" else "other"  # rehash: enough to go on, never enough to delete
-
     if rec["phase"] == "RECEIVING":
-        yield from resolve_intent(rec, fs, private)
-        if mine(rec["stage"]) != "ours" and how != "inplace":
+        if rec["stage"] not in fs.vis:
             rec.update(phase="FAILED", note="staging lost")
         elif cancel == "early":
             rec["phase"] = "ABANDONED"
         else:
             inode = fs.vis[rec["stage"]]
-            fs.write(inode, "object")
+            fs.write(inode, OBJECT)
             yield
-            while True:
-                try:
-                    fs.flush_data(inode)
-                    break
-                except FlushError:
-                    if not old:
-                        fs.write(inode, inode.cache)  # write the checked bytes again, then flush again
+            yield from flush_until_done(fs, (OBJECT,), inode)
+            yield
+            if how == "copy":  # a second recorded private file; the hash covers the flushed copy
+                if rec["copy"] is None or rec["copy"] not in fs.vis:
+                    name, second = yield from make_private(rec, fs)
+                    rec.update(copy=name, intent=None)
                     yield
-            assert inode.cache == "object"
-            yield
-            if how == "copy":  # the copy is a second recorded private file; the hash covers the flushed copy
-                name, second = yield from make_private(rec, fs, private)
+                second = fs.vis[rec["copy"]]
                 fs.write(second, inode.cache)
                 yield
-                while True:
-                    try:
-                        fs.flush_data(second)
-                        break
-                    except FlushError:
-                        fs.write(second, inode.cache)
-                        yield
-                rec.update(extra=[rec["stage"]], stage=name, id=fs.ident(second), intent=None, phase="PUBLISHING")
+                yield from flush_until_done(fs, (inode.cache,), second)
+                rec.update(extra=[rec["stage"]], stage=rec["copy"], id=fs.ident(second), phase="PUBLISHING")
             else:
                 rec["phase"] = "PUBLISHING"
         yield
 
-    published = False  # the name was changed by this process, and no flush has failed since
+    flushed = False  # by this process, with the final name visible: an earlier flush is not on record
     while rec["phase"] == "PUBLISHING":
-        if how == "inplace":
-            rec["phase"] = "ABANDONED" if cancel else "VERIFIED"
-            yield
-            break
-        stage, final = mine(rec["stage"]), mine(rec["final"])
-        rec["cancel"] |= cancel is True or (cancel == "late" and final == "ours")
-        if rec["cancel"] and final != "ours":
-            # A name taken back for a repeat may still be on the disk, so its absence proves nothing.
-            rec.update(phase="ABANDONED", note="output may exist" if rec["redo"] else None)
-            yield
-        elif final == "ours":
-            if old == "4607a47" and not published:
-                rec["phase"] = "VERIFIED"  # the first version took a visible name for a durable one
+        stage, final = rec["stage"] in fs.vis, whose(rec, fs)
+        if final == "ours":
+            if flushed:
+                rec["phase"] = "VERIFIED"
                 yield
-                continue
-            if not published and not old:
-                # No successful flush is recorded. A repeated flush may cover nothing, so change the name again.
-                if not rec["redo"]:
-                    rec["redo"] = True  # committed before the name is touched
+                break
+            if cancel == "force":
+                try:
+                    fs.flush_names()
+                except FlushError:
+                    rec.update(phase="ABANDONED", note="output exists, not confirmed durable")
                     yield
-                if stage == "ours":
-                    fs.unlink(rec["final"])
-                elif stage == "absent":
-                    fs.rename(rec["final"], rec["stage"])
-                else:
-                    name = f"tmp{rec['tries']}"
-                    rec["tries"] += 1
-                    rec.update(stage=name)  # the old staging name belongs to someone else: leave it alone
-                    yield
-                    continue
-                yield
-                continue
-            try:
-                fs.flush_names()
-            except FlushError:
-                published = False
-                yield
-                continue
+                    break
+            else:
+                yield from flush_until_done(fs)
+            flushed = True
             yield
-            rec["phase"] = "VERIFIED"
+        elif cancel in (True, "late"):
+            certain = final == "other" or final == "absent" and stage
+            rec.update(phase="ABANDONED", note=None if certain else "output may exist")
             yield
+        elif final == "unknown":
+            rec["note"] = "ownership unknown"  # pause: neither adopted nor touched
+            return
         elif final == "other":
             if not spare or rec["final"] != "final":
                 rec["note"] = "name conflict"
                 return
             rec["final"] = "final2"  # committed before it is used
             yield
-        elif stage == "ours":
-            if how == "rename":
-                fs.rename(rec["stage"], rec["final"])
-            else:
-                fs.put(rec["final"], fs.vis[rec["stage"]])
-            published = True
+        elif stage:
+            flushed = False
+            try:
+                fs.rename(rec["stage"], rec["final"]) if how == "rename" else fs.put(rec["final"], fs.vis[rec["stage"]])
+            except Exists:
+                pass  # somebody was faster; look again
             yield
         else:
             rec.update(phase="FAILED", note="output lost")
             yield
-    if rec["phase"] == "VERIFIED":
+    if rec["phase"] == "VERIFIED" and not rec["COMPLETE"]:
         rec["COMPLETE"] = True
         yield
-    if rec["phase"] in ("VERIFIED", "ABANDONED", "FAILED") and not rec["closed"] and how != "inplace":
-        yield from resolve_intent(rec, fs, private)
-        for name in rec["extra"] + [rec["stage"]]:
-            state = "ours" if private and name in fs.vis else mine(name) if name == rec["stage"] else "absent"
-            if rec["phase"] == "VERIFIED" and name == rec["stage"] and state == "ours" and mine(rec["final"]) != "ours" \
-                    and not old:
-                rec["report"].add(name)  # perhaps the last copy: the application decides
-            elif private and (state == "ours" or not old):
+    if rec["phase"] in ("VERIFIED", "ABANDONED", "FAILED") and (discard or not rec["closed"]):
+        # Copies on other volumes go first: the last private name is what the final name is compared with.
+        copies = rec["extra"] + [n for n in (rec["copy"], rec["stage"]) if n and n not in rec["extra"]]
+        for name in dict.fromkeys(copies):
+            if name not in fs.vis:
+                yield from flush_until_done(fs)  # a removal that is not on record may still return
+                continue
+            safe = whose(rec, fs) == "ours" if rec["phase"] == "VERIFIED" else rec["phase"] == "ABANDONED" and not rec["note"]
+            if safe or discard:
                 yield from remove(rec, fs, name)
-            elif state == "ours":
-                rec["removing"] = True  # committed before the name changes
-                yield
-                fs.unlink(name)
-                yield
-                try:
-                    fs.flush_names()
-                except FlushError:
-                    rec["report"].add(name)
-            elif rec["removing"]:
-                rec["report"].add(name)  # removed, but no flush is recorded: it may return after a power loss
+                rec["report"].discard(name)
+            else:
+                rec["report"].add(name)  # kept and charged until the application decides
         rec["closed"] = True
         yield
 
 
-def trace(script, failing, how, strong, private, foreign=(), usurp=None, **options):
-    """Run one schedule of stops and failed flushes, then lose power, then finish without faults."""
-    fs, rec = FS(strong, failing), new_record()
-    for name in foreign:
-        fs.foreign(name)
-    if how == "inplace":
-        fs.vis["final"] = fs.dur["final"] = fs.new("app")
+def drive(fs, rec, run, script):
+    """Stops at the given steps, each a process death or a power loss, then two undisturbed incarnations."""
     for stop, kind in script + ((None, None), (None, 0), (None, 0)):
-        for step, _ in enumerate(engine(rec, fs, how, private, **options), 1):
-            if usurp and (rec["phase"] == usurp[0] or (usurp[0] == "published" and rec["phase"] == "PUBLISHING" and
-                                                       fs.vis.get("final") and fs.vis["final"].owner == "engine")):
-                fs.foreign(usurp[1], usurp[2])
-                usurp = None
+        for step, _ in enumerate(run(), 1):
             if step == stop:
                 break
-            assert step < 200, "no end"
+            assert step < 300, "no end"
         if kind is not None:
             fs.power_loss(kind)
-        target = fs.vis.get(rec["final"])
-        if rec["COMPLETE"] and not (target and target.cache == "object") and not foreign:
-            return "LOST", rec, fs
+        yield
+
+
+def trace(script, failing, how, strong, repeatable=True, foreign=(), intruder=None, usurp=None, **options):
+    """Run one schedule of stops and failed flushes, then lose power, then finish without faults."""
+    fs, rec = FS(strong, failing, repeatable, intruder), new_record()
     for name in foreign:
-        assert fs.vis[name].owner == "foreign", "a foreign file was replaced"
+        fs.foreign(name)
+
+    def run():
+        nonlocal usurp
+        for _ in engine(rec, fs, how, **options):
+            if usurp and rec["phase"] == usurp[0]:
+                fs.foreign(*usurp[1:])
+                usurp = None
+            yield
+    for _ in drive(fs, rec, run, script):
+        target = fs.vis.get(rec["final"])
+        if rec["COMPLETE"] and not fs.intruded and not (target and target.cache == OBJECT):
+            return "LOST", rec, fs
+    if fs.intruded:
+        assert fs.intruded in fs.vis.values(), "a foreign file was removed"
+        assert not any(i is fs.intruded for n, i in fs.vis.items() if n not in foreign + ("final", "final2")), "or moved"
     left = {n for n, i in fs.dur.items() if i.owner == "engine" and n != rec["final"]}
     if rec["phase"] in ("VERIFIED", "ABANDONED", "FAILED"):
-        assert left <= rec["report"], f"unreported orphan {left}"
-        if rec["phase"] != "VERIFIED" and how != "inplace":
-            assert rec["note"] or not any(i.owner == "engine" for n, i in fs.dur.items() if n not in rec["report"])
+        assert left <= rec["report"], f"unreported leftover {left}"
+        if rec["phase"] == "ABANDONED" and not rec["note"]:
+            assert not any(i.owner == "engine" for i in fs.dur.values()), "claimed no output"
     return rec["phase"], rec, fs
 
 
-CAPABLE = [("link", 0, 1), ("link", 1, 0), ("link", 1, 1), ("rename", 1, 1), ("rename", 1, 0), ("rename", 0, 1),
-           ("copy", 1, 1), ("copy", 0, 1), ("inplace", 1, 0)]
+CAPABLE = [("link", 0), ("link", 1), ("rename", 1), ("copy", 1), ("copy", 0)]
+STOPS = [(s, k) for s in range(1, 19) for k in (None, 0, 1, 2)]
+FAILS = [{}] + [{c: m} for c in range(1, 8) for m in (0, 1)] + [{a: 0, a + 1: 0} for a in range(1, 6)]
 
 
 def publish():
     """Every method and capability set against stops, power losses and failed flushes."""
-    # A1: the flush of the final name fails, drops the change, and its repetition succeeds.
-    assert trace((), {3: 0}, "link", 1, 1, old=True)[0] == "LOST", "the earlier rule should lose the file"
-    assert trace((), {2: 0}, "link", 1, 1, old=True)[0] == "LOST", "and also after a failed payload flush"
-    assert any(trace(((s, None), (99, 0)), {}, "rename", 1, 1, old="4607a47")[0] == "LOST" for s in range(1, 12)), "B2"
-    assert trace((), {3: 0}, "link", 1, 1)[0] == trace((), {2: 0}, "link", 1, 1)[0] == "VERIFIED"
+    assert all(supported(how, strong) for how, strong in CAPABLE) and not supported("rename", False)
+    assert not supported("link", repeatable=False) and not supported("link", private=False) and not supported("link", quiet=False)
+    # Why a repeatable name flush is required: without it one failed flush loses a file that was reported complete.
+    assert trace((), {3: 0}, "link", 1, repeatable=False)[0] == "LOST"
+    assert trace((), {3: 0}, "link", 1)[0] == trace((), {2: 0}, "link", 1)[0] == "VERIFIED"
+    # Why rename needs a strong identity: after an ordinary stop nothing is left to compare the final name with.
+    assert any(trace(((s, None),), {}, "rename", 0)[1]["note"] == "ownership unknown" for s in range(1, 12))
 
-    stops = [(s, k) for s in range(1, 17) for k in (None, 0, 1, 2)]
-    fails = [{}] + [{c: m} for c in range(1, 8) for m in (0, 1)] + [{a: 0, a + 1: 0} for a in range(1, 6)]
     runs = 0
-    for how, strong, private in CAPABLE:
-        for cancel in (False, True, "late"):
-            for script in [()] + [(a,) for a in stops] + [(a, b) for a in stops[::3] for b in stops[1::3]]:
-                for failing in fails if len(script) < 2 else fails[:9:2]:
-                    end = trace(script, failing, how, strong, private, cancel=cancel)[0]
-                    assert end == "VERIFIED" or (cancel and end == "ABANDONED"), (end, how, script, failing)
+    for how, strong in CAPABLE:
+        for cancel in (False, "early", True, "late", "force"):
+            done = {"VERIFIED"} | ({"ABANDONED"} if cancel else set())
+            pairs = [(a, b) for a in STOPS[::3] for b in STOPS[1::3]]
+            for script in [()] + [(a,) for a in STOPS] + pairs:
+                for failing in FAILS if len(script) < 2 else FAILS[:9:2]:
+                    end, rec, _ = trace(script, failing, how, strong, cancel=cancel)
+                    assert end in done, (end, how, script, failing)
                     runs += 1
-            for script in itertools.product(stops[4::4], stops[1::9], stops[1::9]):  # three stops, the middle ones thinned
-                end = trace(script, {}, how, strong, private, cancel=cancel)[0]
-                assert end == "VERIFIED" or (cancel and end == "ABANDONED"), (end, how, script)
+            for script in itertools.product(STOPS[4::4], STOPS[1::9], STOPS[1::9]):  # three stops, the middle ones thinned
+                assert trace(script, {}, how, strong, cancel=cancel)[0] in done, (how, script)
                 runs += 1
+    return f"{runs:,} traces with stops, power loss and failed flushes lose no completed file"
 
-    # Someone else's files: under the staging names, under the final name, or arriving in the middle.
-    ends = set()
-    for how, strong, private in [c for c in CAPABLE if c[0] != "inplace"]:
-        for script in [()] + [(a,) for a in stops]:
-            for failing in fails[:6]:
-                if not private:  # in a private namespace this would break the adapter's own promise
-                    end, rec, _ = trace(script, failing, how, strong, private, foreign=("tmp0", "tmp1"))
-                    assert end == "VERIFIED", (end, script)
-                end, rec, _ = trace(script, failing, how, strong, private, foreign=("final",))
+
+def foreign():
+    """Other programs' files: already there, arriving in a phase, or replacing a name between a check and an action."""
+    # The review's trace: a file with identical bytes and a reused number takes the final name while PUBLISHING.
+    end, rec, fs = trace((), {}, "rename", 0, usurp=("PUBLISHING", "final", OBJECT))
+    assert end == "PUBLISHING" and fs.vis["final"] is fs.intruded, "equal bytes are not ownership"
+    runs = last = gap = 0
+    for how, strong in CAPABLE:
+        for script in [()] + [(a,) for a in STOPS]:
+            for failing in FAILS[:6]:
+                end, rec, _ = trace(script, failing, how, strong, foreign=("final",))
                 assert end == "PUBLISHING" and rec["note"] == "name conflict"
-                end, rec, _ = trace(script, failing, how, strong, private, foreign=("final",), spare=True)
+                end, rec, _ = trace(script, failing, how, strong, foreign=("final",), spare=True)
                 assert end == "VERIFIED" and rec["final"] == "final2"
-                for phase in ("RECEIVING", "PUBLISHING", "published"):
-                    for name in ("final",) if private else ("final", "tmp0"):
-                        end, rec, fs = trace(script, failing, how, strong, private, usurp=(phase, name, "foreign"))
-                        ends.add(end)
-                        assert end != "LOST" and (end != "VERIFIED" or fs.vis["final"].cache == "object")
-                runs += 6
-    return f"earlier rule loses a completed file after one failed flush; {runs:,} traces lose none; intruder ends {sorted(ends)}"
+                for data in (("foreign",), OBJECT):
+                    schedules = [dict(usurp=(p, "final", data)) for p in ("RECEIVING", "PUBLISHING", "VERIFIED")]
+                    if not failing:
+                        schedules += [dict(intruder=(n, "final", data)) for n in range(1, 9)]
+                    for schedule in schedules:
+                        end, rec, fs = trace(script, failing, how, strong, **schedule)
+                        assert end in ("VERIFIED", "PUBLISHING")
+                        last += bool(end == "VERIFIED" and rec["report"])  # foreign at cleanup: private copies stay
+                        # Replaced after the last check, just before the removal: the same as a moment after it.
+                        gap += bool(end == "VERIFIED" and "intruder" in schedule and fs.intruded and not rec["report"])
+                        assert not rec["report"] - set(fs.dur), "reported, but gone"
+                        runs += 1
+                runs += 2
+    # A file that is already there under a staging name is neither used nor deleted, wherever the engine stops.
+    for script in [()] + [(a,) for a in STOPS]:
+        fs, rec = FS(True, {}), new_record()
+        fs.vis["tmp0"] = fs.dur["tmp0"] = other = fs.new("foreign", ("older",))
+        for _ in drive(fs, rec, lambda: engine(rec, fs, "link"), script):
+            pass
+        assert rec["phase"] == "VERIFIED" and fs.dur["tmp0"] is other
+        runs += 1
+    assert last, "the last-copy rule was never needed"
+    return (f"{runs:,} intruder traces: none moved, replaced or deleted; {last:,} kept a private copy; "
+            f"{gap:,} replaced the output after the last check")
 
 
 def names():
-    """Every combination of the two names in PUBLISHING, including storage that cannot be read."""
+    """Every combination of the two names in PUBLISHING, unreadable storage, cancellation, and the surviving copies."""
     result = {}
-    for stage, final in itertools.product(("ours", "absent", "other"), repeat=2):
-        for how in ("link", "rename"):
-            fs, rec = FS(True, {}), new_record()
-            own = fs.new("engine", "object")
-            rec.update(phase="PUBLISHING", stage="tmp0", id=fs.ident(own), tries=1)
-            for name, state in (("tmp0", stage), ("final", final)):
-                if state == "ours":
-                    fs.vis[name] = fs.dur[name] = own
-                elif state == "other":
-                    fs.foreign(name)
-            list(engine(rec, fs, how, private=False))
-            result[stage, final] = rec["phase"] if not rec["note"] else rec["note"]
-            for name, state in (("tmp0", stage), ("final", final)):
-                if state == "other":
-                    assert fs.vis[name].owner == "foreign"
-            if rec["COMPLETE"]:
-                assert fs.dur["final"] is own
-    assert {k: v for k, v in result.items() if v == "VERIFIED"} == dict.fromkeys(
-        [("ours", "absent"), ("ours", "ours"), ("absent", "ours"), ("other", "ours")], "VERIFIED")
-    assert result["ours", "other"] == "name conflict"
-    assert all(result[a, b] in ("output lost", "name conflict") for a in ("absent", "other") for b in ("absent", "other"))
+    for stage, final, strong in itertools.product((True, False), ("ours", "absent", "other"), (True, False)):
+        fs, rec = FS(strong, {}), new_record()
+        own = fs.new("engine", OBJECT)
+        rec.update(phase="PUBLISHING", stage="tmp0", id=fs.ident(own), tries=1)
+        if stage:
+            fs.vis["tmp0"] = fs.dur["tmp0"] = own
+        if final == "ours":
+            fs.vis["final"] = fs.dur["final"] = own
+        elif final == "other":
+            fs.foreign("final", OBJECT)
+        start = set(fs.vis.items())
+        list(engine(rec, fs, "link"))
+        result[stage, final, strong] = rec["note"] or rec["phase"]
+        if rec["phase"] != "VERIFIED":
+            assert set(fs.vis.items()) == start and not rec["COMPLETE"], "a pause or failure changes nothing"
+        else:
+            assert fs.dur["final"] is own
+    for strong in (True, False):
+        assert result[True, "ours", strong] == result[True, "absent", strong] == "VERIFIED"
+        assert result[True, "other", strong] == "name conflict" and result[False, "absent", strong] == "output lost"
+    assert result[False, "ours", True] == "VERIFIED" and result[False, "other", True] == "name conflict"
+    assert result[False, "ours", False] == result[False, "other", False] == "ownership unknown"
 
-    # Cancel while the volume cannot be read: it ends, claims nothing, and later cleans up only what is the engine's.
+    # Cancelling claims "no output" only when that is certain, and otherwise deletes nothing.
+    for stage, final, certain in ((True, "absent", True), (True, "other", True), (False, "absent", False), (False, "other", False)):
+        fs, rec = FS(False, {}), new_record()
+        own = fs.new("engine", OBJECT)
+        rec.update(phase="PUBLISHING", stage="tmp0", id=fs.ident(own), tries=1)
+        if stage:
+            fs.vis["tmp0"] = fs.dur["tmp0"] = own
+        if final == "other":
+            fs.foreign("final")
+        list(engine(rec, fs, "link", cancel=True))
+        assert (rec["phase"], rec["note"]) == ("ABANDONED", None if certain else "output may exist")
+        assert "tmp0" not in fs.vis and ("final" in fs.vis) == (final == "other")
+
+    # A failure deletes nothing: the copy on the other volume stays when the output cannot be found any more.
+    fs, rec = FS(True, {}), new_record()
+    for _ in engine(rec, fs, "copy"):
+        if rec["phase"] == "PUBLISHING":
+            break
+    fs.vis.pop("tmp1"), fs.dur.pop("tmp1")
+    list(engine(rec, fs, "copy"))
+    assert (rec["phase"], rec["report"]) == ("FAILED", {"tmp0"}) and fs.dur["tmp0"].disk == OBJECT
+    list(engine(rec, fs, "copy", discard=True))
+    assert not fs.dur and not rec["report"]
+
+    # Cancel while the volume cannot be read: it ends and claims nothing. The private copy stays until it is given up.
     for shown in (False, True):
         fs, rec = FS(True, {}), new_record()
-        own = fs.new("engine", "object")
+        own = fs.new("engine", OBJECT)
         rec.update(phase="PUBLISHING", stage="tmp0", id=fs.ident(own), tries=1)
         fs.vis["tmp0"] = fs.dur["tmp0"] = own
         if shown:
             fs.vis["final"] = fs.dur["final"] = own
         fs.offline = True
-        list(engine(rec, fs, "link", private=True))
+        list(engine(rec, fs, "link"))
         assert rec["phase"] == "PUBLISHING", "without a cancel it waits"
-        list(engine(rec, fs, "link", private=True, cancel=True))
+        list(engine(rec, fs, "link", cancel=True))
         assert (rec["phase"], rec["note"], rec["COMPLETE"], rec["closed"]) == ("ABANDONED", "output may exist", False, False)
         fs.offline = False
-        list(engine(rec, fs, "link", private=True))
-        assert rec["closed"] and "tmp0" not in fs.dur and ("final" in fs.dur) == shown
-    # The last copy: after VERIFIED the final name was taken away, so the staging name is kept and reported.
-    fs, rec = FS(True, {}), new_record()
-    own = fs.new("engine", "object")
-    rec.update(phase="VERIFIED", stage="tmp0", id=fs.ident(own), tries=1)
-    fs.vis["tmp0"] = fs.dur["tmp0"] = own
-    list(engine(rec, fs, "link", private=True))
-    assert "tmp0" in fs.vis and rec["report"] == {"tmp0"}
+        list(engine(rec, fs, "link"))
+        assert "tmp0" in fs.dur and rec["report"] == {"tmp0"}, "an uncertain outcome deletes nothing"
+        list(engine(rec, fs, "link", discard=True))
+        assert "tmp0" not in fs.dur and not rec["report"] and ("final" in fs.dur) == shown
 
-    return "nine name combinations, unreadable storage with and without cancel, last copy kept"
+    # After VERIFIED the output is taken away. Every surviving private copy stays, on either volume (the review's trace).
+    for lost in (("final",), ("final", "tmp1")):
+        fs, rec = FS(True, {}), new_record()
+        for _ in engine(rec, fs, "copy"):
+            if rec["phase"] == "VERIFIED":
+                break
+        for name in lost:
+            fs.vis.pop(name), fs.dur.pop(name)
+        list(engine(rec, fs, "copy"))
+        kept = {"tmp0", "tmp1"} - set(lost)
+        assert rec["report"] == kept <= set(fs.dur), (lost, rec["report"])
+    return "12 name combinations, unreadable storage with and without cancel, surviving copies kept on both volumes"
+
+
+# --- In-place output (section 5.4) ------------------------------------------------------------------------------
+HEAD, BLANK, TAIL = "head", "blank", "tail"
+
+
+def inplace(rec, fs):
+    """The application supplied part 1 of a longer file under the exclusive-use contract. The engine opens it once per
+    incarnation, checks what it opened, and uses only that handle."""
+    handle = fs.vis.get("final")
+    if rec["phase"] == "NEW":
+        rec.update(phase="RECEIVING", id=fs.ident(handle), size=len(handle.cache))
+        yield
+    if rec["phase"] not in ("RECEIVING", "PUBLISHING"):
+        return
+    if handle is None or fs.ident(handle) != rec["id"] or len(handle.cache) != rec["size"]:
+        rec.update(phase="FAILED", note="binding lost")  # nothing was written
+        yield
+        return
+    replay = rec["phase"] == "PUBLISHING"
+    if rec["phase"] == "RECEIVING":
+        fs.write(handle, OBJECT, 1)
+        yield
+        yield from flush_until_done(fs, (OBJECT, 1), handle)
+        yield
+        rec["phase"] = "PUBLISHING"
+        yield
+    named = fs.vis.get("final")
+    if named is not handle or len(named.cache) != rec["size"]:  # an open file can be compared whatever its identity
+        rec.update(phase="FAILED", note="binding lost")
+    elif replay and not fs.strong and handle.cache[1:2] != OBJECT:
+        rec.update(phase="FAILED", note="output damaged")
+    else:
+        rec.update(phase="VERIFIED", COMPLETE=True)
+    yield
+
+
+def in_place():
+    fresh, runs, ends = (HEAD, BLANK, TAIL), 0, {}
+    others = {"different": (HEAD, "different", TAIL), "same bytes": (HEAD, "object", TAIL), "moved": ("object", HEAD, TAIL),
+              "short": (HEAD,), "gone": None}
+
+    def swap(fs, change):
+        del fs.vis["final"], fs.dur["final"]
+        if others[change]:
+            fs.foreign("final", others[change])
+    scripts = [()] + [(a,) for a in STOPS] + [(a, b) for a in STOPS[:20:3] for b in STOPS[1:20:3]]
+    for strong, script, failing in itertools.product((True, False), scripts, FAILS[:4]):
+        for change, phase in [(None, None)] + list(itertools.product(others, ("RECEIVING", "PUBLISHING"))):
+            if change and phase == "RECEIVING" and not strong and len(others[change] or ()) == 3:
+                continue  # a broken contract that a weak identity cannot show: the documented limit
+            fs, rec, swapped = FS(strong, failing), new_record(), False
+            fs.vis["final"] = fs.dur["final"] = own = fs.new("app", fresh)
+            for _ in drive(fs, rec, lambda: inplace(rec, fs), script):
+                if change and not swapped and rec["phase"] == phase:  # between two incarnations
+                    swap(fs, change)
+                    swapped = True
+            assert own.cache[0::2] == (HEAD, TAIL), "bytes outside the range were changed"
+            if not swapped:
+                assert rec["phase"] == "VERIFIED" and own.disk == (HEAD, "object", TAIL), (script, failing)
+            elif strong or change != "same bytes":
+                assert rec["phase"] == "FAILED" and not rec["COMPLETE"], (strong, change)
+            ends[rec["phase"]] = ends.get(rec["phase"], 0) + 1
+            runs += 1
+
+    # Replaced while the engine has the file open: it goes on writing to its own handle, then sees that the name moved.
+    for strong, change, stop in itertools.product((True, False), others, range(2, 5)):
+        fs, rec = FS(strong, {}), new_record()
+        fs.vis["final"] = fs.dur["final"] = fs.new("app", fresh)
+        for step, _ in enumerate(inplace(rec, fs), 1):
+            if step == stop:
+                swap(fs, change)
+        assert rec["phase"] == "FAILED" and not rec["COMPLETE"], (strong, change, stop)
+        runs += 1
+
+    # The review's trace, with each identity strength: replaced while PUBLISHING, then resumed.
+    for strong, change in itertools.product((True, False), others):
+        fs, rec = FS(strong, {}), new_record()
+        fs.vis["final"] = fs.dur["final"] = fs.new("app", fresh)
+        for _ in inplace(rec, fs):
+            if rec["phase"] == "PUBLISHING":
+                break
+        swap(fs, change)
+        before = fs.writes
+        list(inplace(rec, fs))
+        accepted = change == "same bytes" and not strong  # breaks the contract, but the bytes are the verified ones
+        assert (rec["phase"] == "VERIFIED") == accepted and fs.writes == before, (strong, change, rec)
+    return f"{runs:,} traces on a range inside a longer file; replaced, moved, short or missing files are never completed"
+
+
+# --- Which stored bytes a write can put in doubt (sections 5.1 and 6.4) ------------------------------------------
+def affected(offset, count, unit, length, chunk):
+    """Chunks that share a damage unit with the written range."""
+    start = offset // unit * unit
+    end = min(length, -(-(offset + count) // unit) * unit)
+    return range(start // chunk, (end - 1) // chunk + 1)
+
+
+def ranges():
+    """Exact comparison with a byte-by-byte count, and evidence that names only the written chunk."""
+    cases = short = 0
+    for length, chunk, unit in itertools.product(range(1, 40), range(1, 9), range(1, 10)):
+        for i in range(-(-length // chunk)):
+            offset, count = i * chunk, min(chunk, length - i * chunk)
+            units = {b // unit for b in range(offset, offset + count)}
+            brute = sorted({b // chunk for b in range(length) if b // unit in units})
+            assert list(affected(offset, count, unit, length, chunk)) == brute
+            short += brute != [i]
+            cases += 1
+    assert list(affected(196021, 196021, 4096, 10**6, 196021)) == [0, 1, 2], "a real chunk size reaches both neighbours"
+    return f"{cases:,} writes; in {short:,} the written chunk alone would have hidden a neighbour"
 
 
 # --- Application hand-over (section 5.6) ------------------------------------------------------------------------
 def handover():
     """Every interleaving of engine, application and messages, by exhaustive search of a small state machine.
 
-    State: engine phase, engine copy, application copy (none, taken, durable), what the application has on record,
-    COMPLETE in flight, sender phase, restarts left, engine phase before power loss is durable by commit."""
-    def explore(durable_engine, ask_first, by_rename):
-        start = ("PUBLISHING", True, "none", False, False, "OFFERED", 2, None)
+    app: none | holding (copied or renamed, not yet durable and recorded) | lost track (the file is there after a restart,
+    but nothing records why) | durable (file and reference). ask: after a restart the engine needs an answer first.
+    Edges marked as faults are stops, losses, failed commits, second thoughts and cancellations."""
+    names = ("phase", "copy", "app", "known", "wire", "sender", "lives", "late", "ask")
+
+    def explore(durable_engine=True, ask_first=True, by_rename=False, hasty=False, eager=False):
+        start = ("PUBLISHING", True, "none", False, False, "OFFERED", 2, None, False)
         seen, todo, edges = {start}, deque([start]), {}
         while todo:
             state = todo.popleft()
-            phase, copy, app, known, wire, sender, lives, late = state
+            phase, copy, app, known, wire, sender, lives, late, ask = state
             out = []
 
-            def go(**kw):
-                out.append(tuple(kw.get(k, v) for k, v in zip(
-                    ("phase", "copy", "app", "known", "wire", "sender", "lives", "late"), state)))
+            def go(fault=False, **kw):
+                out.append((fault, tuple(kw.get(k, v) for k, v in zip(names, state))))
             if phase == "PUBLISHING":
-                if app == "none" and copy:                     # notified, perhaps again: taking is repeatable
-                    go(app="taken", copy=not by_rename)
-                go(phase="ABANDONED", copy=False)              # cancel or expiry
-            if app == "taken":
-                go(app="durable")                              # flushed and recorded under the transfer's token
+                if not ask and app == "none" and copy:         # offered, perhaps again: taking is repeatable
+                    go(app="holding", copy=not by_rename)
+                if ask and (app == "none" or hasty and app == "lost track"):  # No. Hasty: before looking for the file
+                    go(ask=False) if copy else go(phase="FAILED", ask=False)
+                # Only a certain "nothing was taken", or a durable copy, lets the engine delete its own.
+                certain = eager or app == "durable" or app == "none" and not ask
+                go(True, phase="ABANDONED", copy=copy and not certain, late=None if certain else "may be held")
+            if app == "lost track":                            # the answer is "pending" until the application has looked
+                go(app="durable")
+            if app == "holding":
+                go(app="durable")                              # file flushed, reference recorded
+                go(True)                                       # its own commit failed: it still holds the file and retries
+            if app in ("lost track", "holding") and not by_rename:
+                go(True, app="none")                           # it drops its own copy
             if app == "durable" and not known:
                 if phase == "PUBLISHING":
-                    go(phase="VERIFIED", known=True)           # the confirmation commits VERIFIED
-                elif phase == "ABANDONED":
+                    go(phase="VERIFIED", known=True, ask=False)
+                elif phase in ("ABANDONED", "FAILED"):
                     go(known=True, late="too late")            # nothing changes; the sender was not told
-                elif phase in ("VERIFIED", "CONFIRMED"):
-                    go(known=True)                             # idempotent
-                elif phase == "GONE":
-                    go(known=True, late="unknown")
+                else:
+                    go(known=True, late="unknown" if phase == "GONE" else late)
             if phase == "VERIFIED":
-                go(wire=True)                                  # COMPLETE, retried
+                go(sender == "SENT_COMPLETE", wire=True)       # COMPLETE, retried
             if wire:
-                go(wire=False)                                 # lost
+                go(True, wire=False)                           # lost
                 go(wire=False, sender="SENT_COMPLETE")
             if sender == "SENT_COMPLETE" and phase == "VERIFIED":
                 go(phase="CONFIRMED")                          # its ACK arrived
             if lives:                                          # both processes stop; power may be lost
-                a = "none" if app == "taken" and not by_rename else app
-                c = copy
-                if app == "taken" and by_rename:               # the rename was not durable, or it was
-                    for a, c in (("none", True), ("taken", False)):
-                        go(app=a, copy=c, lives=lives - 1, known=False if app != "durable" else known)
-                elif not durable_engine:
-                    go(phase="GONE", copy=False, app=a, lives=lives - 1, known=False)
-                elif phase == "PUBLISHING" and not copy and not ask_first:
-                    go(phase="FAILED", lives=lives - 1)        # the earlier rule: looks at its own copy first
-                else:
-                    go(app=a, copy=c, lives=lives - 1, known=False if phase == "PUBLISHING" else known)
+                for a, c in {"holding": (("none", copy or by_rename), ("lost track", copy))}.get(app, ((app, copy),)):
+                    if not durable_engine:
+                        go(True, phase="GONE", copy=False, app=a, lives=lives - 1, known=False)
+                    elif phase == "PUBLISHING" and not c and not ask_first:
+                        go(True, phase="FAILED", app=a, copy=c, lives=lives - 1)  # looks at its own copy first
+                    else:
+                        waits = phase == "PUBLISHING"
+                        go(True, app=a, copy=c, lives=lives - 1, known=known and not waits, ask=waits)
             edges[state] = out
-            for s in out:
+            for _, s in out:
                 if s not in seen:
                     seen.add(s)
                     todo.append(s)
@@ -510,7 +673,7 @@ def handover():
     def can_reach(edges, goal):
         back, good = {}, {s for s in edges if goal(s)}
         for s, out in edges.items():
-            for t in out:
+            for _, t in out:
                 back.setdefault(t, []).append(s)
         todo = list(good)
         while todo:
@@ -520,37 +683,60 @@ def handover():
                     todo.append(s)
         return good
 
+    def early_deletes(edges):
+        """The engine drops its copy while the application may still be taking it."""
+        return sum(s[1] and not t[1] and t[0] == "ABANDONED" and (s[2] in ("holding", "lost track") or s[8] and s[2] == "none")
+                   for s, out in edges.items() for _, t in out)
+
     total = 0
     for by_rename in (False, True):
-        seen, edges = explore(True, True, by_rename)
+        seen, edges = explore(by_rename=by_rename)
         total += len(seen)
-        for phase, copy, app, known, wire, sender, lives, late in seen:
+        for phase, copy, app, known, wire, sender, lives, late, ask in seen:
             if wire or sender == "SENT_COMPLETE" or phase in ("VERIFIED", "CONFIRMED"):
                 assert app == "durable", "COMPLETE without a durable copy at the application"
-            assert phase not in ("FAILED", "GONE")
-            assert late is None or phase == "ABANDONED"
-        done = can_reach(edges, lambda s: s[0] in ("CONFIRMED", "ABANDONED"))
-        assert done == seen, "a state from which nothing can finish"
+            assert phase not in ("FAILED", "GONE") and (late is None or phase == "ABANDONED")
+        assert not early_deletes(edges)
+        # A path to an end exists from every state. That alone says nothing about schedules.
+        assert can_reach(edges, lambda s: s[0] in ("CONFIRMED", "ABANDONED")) == seen, "a state from which nothing can finish"
         verified = {s for s in seen if s[0] == "VERIFIED"}
         assert verified <= can_reach(edges, lambda s: s[0] == "CONFIRMED"), "a lost COMPLETE can always be repeated"
-    seen, _ = explore(True, False, True)
-    assert any(s[0] == "FAILED" and s[2] == "durable" for s in seen), "the earlier rule should fail a held object"
-    seen, _ = explore(False, True, False)
-    stuck = [s for s in seen if s[0] == "GONE" and s[2] == "durable" and s[5] == "OFFERED"]
-    assert stuck, "a volatile engine forgets a finished transfer; the text must say so"
+        # Schedules: without further faults there is no cycle, and every dead end is an end. So each one finishes.
+        calm = {s: {t for fault, t in out if not fault and t != s} for s, out in edges.items()}
+        waiting = {s: 0 for s in calm}
+        for out in calm.values():
+            for t in out:
+                waiting[t] += 1
+        todo, sorted_out = [s for s in calm if not waiting[s]], 0
+        while todo:
+            s = todo.pop()
+            sorted_out += 1
+            for t in calm[s]:
+                waiting[t] -= 1
+                if not waiting[t]:
+                    todo.append(t)
+        assert sorted_out == len(calm), "a fault-free schedule that never ends"
+        assert all(s[0] in ("CONFIRMED", "ABANDONED") for s in seen if not calm[s]), "a fault-free dead end"
+    for wrong in ({"ask_first": False}, {"hasty": True}):
+        seen, _ = explore(by_rename=True, **wrong)
+        assert any(s[0] == "FAILED" and s[2] != "none" for s in seen), "this rule should fail an object that is held"
+    assert early_deletes(explore(eager=True)[1])
+    seen, _ = explore(durable_engine=False)
+    assert any(s[0] == "GONE" and s[2] == "durable" and s[5] == "OFFERED" for s in seen), \
+        "a volatile engine forgets a finished transfer; the text must say so"
     assert all(s[2] == "durable" for s in seen if s[4] or s[5] == "SENT_COMPLETE"), "but it never lies"
-    return f"{total} states: COMPLETE only for a durable copy, every state can finish; volatile mode can forget, never lie"
+    return f"{total} states: COMPLETE only for a durable copy; every fault-free schedule ends; volatile mode can forget, never lie"
 
 
 # --- Progress records (section 6) -------------------------------------------------------------------------------
 def records():
     """Two chunks, a journal that only adds, and checkpoints. Appends can fail and still reach the disk; the newest
-    acknowledged checkpoint can be damaged. Oracle: a chunk reported valid has good bytes."""
+    header or one of its progress segments can be damaged. Oracle: a chunk reported valid has good bytes."""
     CHUNK_OPS = [(op, i, how) for op in ("receive",) for i in (0, 1)
                  for how in ("ok", "torn", "unclear-absent", "unclear-present")]
     OPS = CHUNK_OPS + [("damage", 0, ""), ("fold", 0, ""), ("fold", 0, "unclear")]
 
-    def run(script, break_header, rule):
+    def run(script, broken, rule):
         data, valid, unclear = [None, None], set(), False
         gens, journal, gen = {1: (frozenset(), frozenset())}, [], 1    # generation -> (V, U)
         doubt = set()
@@ -591,18 +777,19 @@ def records():
                     checkpoint()
         # Restart.
         newest = max(gens)
-        if break_header and newest > 1:
-            if rule == "silent-fallback":
-                base = newest - 1
-            else:
-                return "restored", set(), {0, 1}, data                 # older generation: everything is uncertain
-        else:
-            base = newest
+        base = newest
+        if broken == "header" and newest > 1:
+            if rule != "silent-fallback":
+                return "refused", set(), set(), data                   # authority() shows why nothing older will do
+            base = newest - 1
         if base not in gens:
             return "refused", set(), set(), data
         # Sequence numbers are not needed for safety: lose any one record and apply the rest backwards.
         for lost in range(-1, len(journal)) if rule == "corrected" else (-1,):
             v, u = map(set, gens[base])
+            if broken == "segment":                                    # the header is intact: only progress is lost
+                v, u = set(), {0, 1}
+                break
             for k, (g, i) in reversed(list(enumerate(journal))):
                 if g == base and k != lost:
                     v.add(i)
@@ -613,7 +800,7 @@ def records():
 
     bad, traces = {}, 0
     for script in itertools.product(OPS, repeat=4):
-        for broken in (False, True):
+        for broken in ("", "header", "segment"):
             for rule in ("corrected", "ignore-unclear", "silent-fallback"):
                 _, v, u, data = run(script, broken, rule)
                 if any(data[i] != "good" for i in v):
@@ -650,13 +837,104 @@ def records():
             f"fails {bad['ignore-unclear']}, silent fallback {bad['silent-fallback']}")
 
 
+# --- Lifecycle authority (section 6.1) ----------------------------------------------------------------------------
+def authority():
+    """Lifecycle decisions against unclear commits, a damaged header and stops at every point, also while an unclear
+    commit is being settled. Exhaustive search. A header is (phase, recovery list, offered, reservation held).
+
+    memory: what the running engine acts on, None when stopped or closed. owed: a decision whose commit is unclear.
+    Rules: corrected | older (e50c85c: start again from the older checkpoint) | forget (an unclear commit did not happen)."""
+    first = ("WAIT_RECOVERY", None, False, True)
+
+    def decisions(h):
+        phase, ident, offered, charged = h
+        if phase == "WAIT_RECOVERY":
+            yield from (("REPAIR", x, False, True) for x in "AB")
+        if phase == "REPAIR":
+            yield ("PUBLISHING", ident, False, True)
+            yield ("FAILED", ident, False, True)                       # a different valid list arrived
+        if phase == "PUBLISHING":
+            yield ("PUBLISHING", ident, True, True) if not offered else ("VERIFIED", ident, True, True)
+        if phase in ("WAIT_RECOVERY", "REPAIR", "PUBLISHING"):
+            yield ("ABANDONED", ident, offered, True)
+        elif charged:
+            yield (phase, ident, offered, False)                       # cleanup finished: the reservation is returned
+
+    ENDED = ("VERIFIED", "ABANDONED", "FAILED", "SET ASIDE")
+
+    def explore(rule):
+        # (newest header, older header, readable, memory, owed, refused, history) with history = (list, ended, offered)
+        # as far as the engine has ever acknowledged them.
+        start = (first, first, True, first, None, False, (None, None, False))
+        seen, todo, bad = {start}, deque([start]), {}
+
+        def blame(what):
+            bad[what] = bad.get(what, 0) + 1
+
+        def acknowledge(history, h):
+            return history[0] or h[1], history[1] or (h[0] if h[0] in ENDED else None), history[2] or h[2]
+
+        while todo:
+            new, old, readable, memory, owed, refused, history = todo.popleft()
+            out = []
+
+            def commit(h):
+                if history[0] and h[1] != history[0]:
+                    blame("another recovery list")
+                if history[1] and h[0] != history[1]:
+                    blame("a finished transfer continues")
+                if history[2] and not h[2]:
+                    blame("an offer is forgotten")
+                if owed and h != owed:
+                    blame("an unclear decision is dropped")
+                out.append((h, new, True, h, None, False, acknowledge(history, h)))
+                for disk in ((new, old), (h, new)):                    # an error, or a stop: written or not
+                    running = memory if rule == "forget" else None
+                    out.append((*disk, True, running, h, False, history))
+                    out.append((*disk, True, None, None, False, history))
+            if memory and rule == "forget" or memory and not owed:
+                for h in decisions(memory):
+                    commit(h)
+            if owed and rule != "forget":
+                commit(owed)                                           # the same decision again, nothing else
+            if (memory or owed) and not refused:
+                out.append((new, old, readable, None, None, False, history))        # stop
+            if readable and new != old and not (memory or owed or refused):
+                out.append((new, old, False, None, None, False, history))           # the acknowledged header is damaged
+            if not (memory or owed or refused):                        # open the store
+                if readable:
+                    out.append((new, old, True, new, None, False, acknowledge(history, new)))
+                elif rule == "older":
+                    if not old[2] and old[0] != "PUBLISHING" and old[0] not in ENDED:  # its test for "nothing published"
+                        h = ("REPAIR" if old[1] else "WAIT_RECOVERY", old[1], False, True)
+                        out.append((h, h, True, h, None, False, history))
+                else:
+                    out.append((new, old, False, None, None, True, history))
+            if refused:                                                # closed until the application sets it aside
+                h = ("SET ASIDE", history[0], history[2], True)
+                out.append((h, h, True, h, None, False, (history[0], "SET ASIDE", history[2])))
+            for s in out:
+                if s not in seen:
+                    seen.add(s)
+                    todo.append(s)
+        return seen, bad
+
+    seen, bad = explore("corrected")
+    assert not bad, bad
+    assert any(s[5] for s in seen) and any(s[4] and s[4][0] == "ABANDONED" for s in seen), "the hard cases were reached"
+    older, forget = explore("older")[1], explore("forget")[1]
+    assert {"another recovery list", "a finished transfer continues"} <= set(older), older
+    assert "an unclear decision is dropped" in forget, forget
+    return f"{len(seen)} states: nothing decided is undone. The older checkpoint gives {sorted(older)}"
+
+
 # --- Shared budgets (section 2) ----------------------------------------------------------------------------------
 class Budget:
-    """`held` is what each key occupies or may occupy. It is charged whether or not it fits. Only new or additional
-    amounts are refused. Admission stays closed until every context using the budget has been inventoried."""
+    """`held` is what each key occupies or may occupy. It is charged whether or not it fits. Until every context that
+    shares the budget has been inventoried, nothing more is reserved for anyone: only observing and zero-cost steps."""
 
     def __init__(self, limits, contexts=("main",)):
-        self.limits, self.held, self.waiting, self.written_off = limits, {}, set(contexts), set()
+        self.limits, self.held, self.waiting, self.given_up = limits, {}, set(contexts), set()
 
     def used(self, k):
         return sum(v.get(k, 0) for v in self.held.values())
@@ -670,7 +948,9 @@ class Budget:
 
     def reserve(self, key, more):
         """A new transfer, or what a restored one needs in addition to what it already occupies."""
-        if self.waiting and key not in self.held:
+        if not any(more.values()):
+            return True
+        if self.waiting:
             return False
         if any(more.get(k, 0) and self.used(k) + more[k] > self.limits[k] for k in self.limits):
             return False
@@ -683,12 +963,16 @@ class Budget:
         if reconciled:
             self.held.pop(key)
 
-    def write_off(self, key, storage_gone):
-        """Explicit application decision for an obligation that can never finish. The engine will not touch it again."""
-        if not storage_gone:
+    def join(self, context):
+        """A context opened later. It closes the budget again until it has been inventoried."""
+        self.waiting.add(context)
+
+    def dispose(self, key, decided):
+        """The application explicitly takes over whatever is left. The engine will not touch it again."""
+        if not decided:
             return False
         self.held.pop(key)
-        self.written_off.add(key)
+        self.given_up.add(key)
         return True
 
 
@@ -709,40 +993,58 @@ def budgets():
     assert not b.reserve("new", {"payload": 100, "metadata": 1, "memory": 1}) and b.used("payload") == 90
     assert b.reserve("small", {"payload": 10, "metadata": 1, "memory": 1})
 
+    # The third review's trace: hidden occupancy in the same dimension as an existing transfer's further need.
+    for order in itertools.permutations(("A", "B", "reserve")):
+        b, found, granted = Budget({"payload": 100}, ("A", "B")), {"A": {"a": {"payload": 10}}, "B": {"b": {"payload": 50}}}, None
+        for step in order:
+            if step == "reserve":
+                granted = b.reserve("a", {"payload": 50})
+                assert b.reserve("a", {"payload": 0}), "observing is free"
+            else:
+                b.inventory(step, found[step])
+        assert not granted and b.used("payload") == 60, order
+        assert not b.reserve("a", {"payload": 41}) and b.reserve("a", {"payload": 40}) and b.used("payload") == 100
+
     # Any order of restoring, two contexts, an unclear acceptance and cleanup that waits for storage.
     items = {"a": ("one", {"payload": 60, "metadata": 5}), "b": ("two", {"payload": 50, "metadata": 5}),
              "unclear": ("one", {"payload": 20, "metadata": 1}), "cleanup": ("two", {"payload": 5, "metadata": 1})}
     orders = 0
     for order in itertools.permutations([("find", "one"), ("find", "two"), ("offer", "x"), ("resume", "a"),
                                          ("resume", "b"), ("offer", "y")]):
-        b, disk = Budget(limits, ("one", "two")), 135  # what is really on the disk already
+        b, disk, resumed = Budget(limits, ("one", "two")), 135, set()  # disk: what is really there already
         for act, name in order:
             if act == "find":
                 b.inventory(name, {k: v for k, (c, v) in items.items() if c == name})
-            elif act == "resume" and name in b.held:
-                assert b.reserve(name, {"memory": 4}), "resuming needs only memory, and that fits"
+            elif act == "resume":
+                assert b.reserve(name, {"memory": 4}) == (not b.waiting), "even memory waits for the whole inventory"
+                resumed |= {name} if not b.waiting else set()
             elif act == "offer":
                 assert not b.reserve(name, {"payload": 1, "metadata": 1, "memory": 1}), "over the limit: nothing new"
+        for name in {"a", "b"} - resumed:
+            assert b.reserve(name, {"memory": 4}), "resuming needs only memory, and that fits"
         assert b.used("payload") == disk > limits["payload"]
         b.release("unclear", reconciled=False)
         assert b.used("payload") == disk
         b.release("unclear", reconciled=True)          # the commit turned out not to have happened; file deleted
         b.release("a", reconciled=True)
         assert b.used("payload") == 55 and b.reserve("x", {"payload": 45, "metadata": 1, "memory": 1})
-        assert not b.write_off("cleanup", storage_gone=False), "a reachable volume is cleaned, not written off"
-        assert b.write_off("cleanup", storage_gone=True) and "cleanup" in b.written_off
+        assert not b.dispose("cleanup", decided=False), "nothing is given up without the application"
+        assert b.dispose("cleanup", decided=True) and "cleanup" in b.given_up
         assert b.reserve("y", {"payload": 5, "metadata": 1, "memory": 1})
         orders += 1
     # A context opened later is charged too, even though that takes the total over the limit.
     b = Budget(limits, ("one",))
     b.inventory("one", {})
-    assert b.reserve("x", {"payload": 100, "metadata": 1, "memory": 1})
-    b.inventory("late", {"z": {"payload": 30}})
+    assert b.reserve("x", {"payload": 60, "metadata": 1, "memory": 1})
+    b.join("late")
+    assert not b.reserve("x", {"payload": 40}), "closed again, also for transfers that are already running"
+    b.inventory("late", {"z": {"payload": 70}})
     assert b.used("payload") == 130 and not b.reserve("y", {"payload": 1})
-    return f"190 of 100 no longer possible; {orders} restore orders over two contexts, with unclear commit and waiting cleanup"
+    return f"190 of 100 and 110 of 100 no longer possible; {orders} restore orders over two contexts"
 
 
-TESTS = {"publish": publish, "names": names, "handover": handover, "records": records, "budgets": budgets}
+TESTS = {"publish": publish, "foreign": foreign, "names": names, "in_place": in_place, "ranges": ranges, "handover": handover,
+         "records": records, "authority": authority, "budgets": budgets}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or TESTS:
